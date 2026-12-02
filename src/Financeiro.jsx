@@ -3328,14 +3328,17 @@ function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta
 }
 
 // ── 💜 Mensagem motivacional: grande na 1ª vez do dia, faixa curta nas outras; some sozinha ──
-const FRASES = [
-  "Quem planta constância, colhe resultado.", "Um passo por dia ainda é um passo.", "Seu trabalho de hoje é o respiro de amanhã.",
-  "Organizar o dinheiro é cuidar de você.", "Pequenos ganhos, somados, viram grandes conquistas.", "Você já fez coisas difíceis. Essa também dá.",
-  "Foco no que depende de você.", "Cada cliente bem atendido abre a porta para o próximo.", "Disciplina é lembrar do que você quer.",
-  "Feito é melhor que perfeito.", "O melhor investimento continua sendo você.", "Sonho grande, passo firme.",
-  "Hoje é um ótimo dia para fechar um orçamento.", "Seu esforço está aparecendo nos números.", "Nada se constrói num dia só: continue.",
-  "Clareza nos números traz calma na cabeça.", "Comemore as pequenas vitórias também.", "Criatividade paga as contas e realiza sonhos.",
-  "Gaste com intenção, invista com paciência.", "Você está construindo algo seu. Isso é enorme.",
+const FRASES = [   // afirmações no espírito da lei da atração
+  "O dinheiro flui para mim com facilidade e alegria.", "Eu sou merecedora de tudo de bom que está chegando.", "Clientes incríveis me encontram todos os dias.",
+  "Eu atraio abundância em tudo o que faço.", "Cada dia meu trabalho vale mais e é mais reconhecido.", "Sou grata pelo que tenho e pelo que está vindo.",
+  "Oportunidades boas chegam até mim no momento certo.", "Minha energia atrai prosperidade.", "O universo conspira a favor dos meus sonhos.",
+  "Eu recebo de braços abertos tudo o que é bom para mim.", "Meu negócio cresce de forma leve e constante.", "Eu mereço ganhar bem fazendo o que amo.",
+  "A gratidão multiplica o que eu já tenho.", "Tudo o que eu preciso já está a caminho.", "Sou um ímã para pessoas e projetos maravilhosos.",
+  "Meus pensamentos criam a minha realidade, e eu escolho a abundância.", "Hoje é um dia de colheita e de coisas boas.", "O dinheiro que sai volta multiplicado.",
+  "Eu confio no meu caminho e no meu talento.", "Minha vida está cheia de bênçãos, e mais estão chegando.", "Atraio clientes que valorizam o meu trabalho.",
+  "Eu vibro na frequência da prosperidade.", "Sou próspera, criativa e realizadora.", "Cada conquista abre espaço para uma ainda maior.",
+  "A abundância é o meu estado natural.", "Eu me permito receber mais.", "Coisas boas acontecem comigo o tempo todo.",
+  "Sou grata pelo dinheiro que entra e pelas portas que se abrem.", "Meus sonhos estão se realizando agora.", "Eu atraio paz, saúde e prosperidade.",
 ];
 const MOTIV_DIA = "aigo-fin-motiv-dia";
 function numerosMotiv(rows) {
