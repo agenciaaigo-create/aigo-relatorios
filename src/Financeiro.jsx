@@ -285,6 +285,14 @@ function aplicarTema(escuro) {
   Object.assign(campoSt, { border:`1px solid ${P.lilas}`, color:P.tinta, background:P.papel });
 }
 const CSS = () => `@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap');
+@keyframes finMotivIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes finMotivFundo{from{opacity:0}to{opacity:1}}
+@keyframes finMotivDesce{from{opacity:0;transform:translate(-50%,-14px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes finMotivTempo{from{width:100%}to{width:0}}
+.fin-motiv-fundo{animation:finMotivFundo .35s ease}
+.fin-motiv-card{animation:finMotivIn .45s cubic-bezier(.2,.8,.2,1)}
+.fin-motiv-faixa{transform:translateX(-50%);animation:finMotivDesce .4s ease}
+.fin-motiv-tempo{animation-name:finMotivTempo;animation-timing-function:linear;animation-fill-mode:forwards}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:${P.bg}}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#cfc6e8;border-radius:6px}
@@ -3319,6 +3327,75 @@ function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta
   );
 }
 
+// ── 💜 Mensagem motivacional: grande na 1ª vez do dia, faixa curta nas outras; some sozinha ──
+const FRASES = [
+  "Quem planta constância, colhe resultado.", "Um passo por dia ainda é um passo.", "Seu trabalho de hoje é o respiro de amanhã.",
+  "Organizar o dinheiro é cuidar de você.", "Pequenos ganhos, somados, viram grandes conquistas.", "Você já fez coisas difíceis. Essa também dá.",
+  "Foco no que depende de você.", "Cada cliente bem atendido abre a porta para o próximo.", "Disciplina é lembrar do que você quer.",
+  "Feito é melhor que perfeito.", "O melhor investimento continua sendo você.", "Sonho grande, passo firme.",
+  "Hoje é um ótimo dia para fechar um orçamento.", "Seu esforço está aparecendo nos números.", "Nada se constrói num dia só: continue.",
+  "Clareza nos números traz calma na cabeça.", "Comemore as pequenas vitórias também.", "Criatividade paga as contas e realiza sonhos.",
+  "Gaste com intenção, invista com paciência.", "Você está construindo algo seu. Isso é enorme.",
+];
+const MOTIV_DIA = "aigo-fin-motiv-dia";
+function numerosMotiv(rows) {
+  const d = new Date(), mk = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const ant = d.getMonth() ? `${d.getFullYear()}-${pad(d.getMonth())}` : `${d.getFullYear() - 1}-12`;
+  const nomeMes = n => MESES[+n.slice(5) - 1].toLowerCase();
+  const doMes = rows.filter(r => r.mes === mk), doAnt = rows.filter(r => r.mes === ant);
+  const soma = (l, f) => l.filter(f).reduce((t, r) => t + (r.valor || 0), 0);
+  const empGasto = r => ["fixo", "variavel", "extra"].includes(r.secao);
+  const out = [];
+  const natal = soma(doMes, r => r.secao === "receita" && r.servico === "Natal");
+  if (natal > 0) out.push(`Você já faturou ${brl(natal)} com Natal este mês. Bora buscar mais! 🎄`);
+  const rec = soma(doMes, r => r.secao === "receita");
+  if (rec > 0) out.push(`Já entraram ${brl(rec)} em ${nomeMes(mk)}. Continua assim! 🚀`);
+  const recAnt = soma(doAnt, r => r.secao === "receita"), saldoAnt = recAnt - soma(doAnt, empGasto);
+  if (recAnt > 0 && saldoAnt > 0) out.push(`Você fechou ${nomeMes(ant)} no azul: sobraram ${brl(saldoAnt)} 💜`);
+  const pagas = doMes.filter(r => r.secao !== "receita" && r.status === "pago" && r.valor > 0).length;
+  if (pagas >= 3) out.push(`Você já pagou ${pagas} contas em ${nomeMes(mk)}. Tudo em dia! ✅`);
+  return out;
+}
+function Motivacao({ rows, ocultar }) {
+  const [msg, setMsg] = useState(null);
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  const sorte = l => l[Math.floor(Math.random() * l.length)];
+  useEffect(() => {
+    const t = setTimeout(() => {   // espera um pouco: os dados da nuvem chegam primeiro
+      const hoje = hojeStr(); let primeira = true;
+      try { primeira = localStorage.getItem(MOTIV_DIA) !== hoje; localStorage.setItem(MOTIV_DIA, hoje); } catch {}
+      const nums = ocultar ? [] : numerosMotiv(rowsRef.current);
+      const dia = Math.floor(Date.now() / 864e5);
+      setMsg(primeira ? { grande:true, frase: FRASES[dia % FRASES.length], extra: nums.length ? sorte(nums) : "" }
+        : { grande:false, frase: nums.length ? sorte(nums) : sorte(FRASES) });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), msg.grande ? 4500 : 4000); return () => clearTimeout(t); }, [msg]);
+  if (!msg) return null;
+  if (msg.grande) return (
+    <div onClick={() => setMsg(null)} className="fin-motiv-fundo" style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(31,22,51,.45)",
+      backdropFilter:"blur(3px)", WebkitBackdropFilter:"blur(3px)", display:"flex", alignItems:"center", justifyContent:"center", padding:20, cursor:"pointer" }}>
+      <div className="fin-motiv-card" style={{ background:"linear-gradient(135deg,#3B1C7E,#6B3FD1)", color:"#fff", borderRadius:24, padding:"36px 40px", maxWidth:520,
+        width:"100%", textAlign:"center", boxShadow:"0 30px 80px rgba(0,0,0,.3)", fontFamily:FONT }}>
+        <div style={{ fontSize:42 }}>🌟</div>
+        <div style={{ fontSize:11.5, letterSpacing:".14em", fontWeight:700, opacity:.75, marginTop:6 }}>MENSAGEM DO DIA</div>
+        <div style={{ fontSize:22, fontWeight:800, marginTop:10, lineHeight:1.35 }}>“{msg.frase}”</div>
+        {msg.extra && <div style={{ fontSize:13.5, opacity:.9, marginTop:14 }}>{msg.extra}</div>}
+        <div style={{ height:3, background:"rgba(255,255,255,.2)", borderRadius:3, marginTop:20, overflow:"hidden" }}>
+          <div className="fin-motiv-tempo" style={{ height:"100%", background:"#fff", animationDuration:"4.5s" }}/></div>
+      </div>
+    </div>
+  );
+  return (
+    <div className="fin-motiv-faixa" onClick={() => setMsg(null)} style={{ position:"fixed", top:128, left:"50%", zIndex:200, background:"#1F1633", color:"#fff",
+      borderRadius:999, padding:"11px 20px", fontFamily:FONT, fontSize:13.5, fontWeight:600, boxShadow:"0 12px 30px rgba(0,0,0,.25)", display:"flex",
+      alignItems:"center", gap:10, maxWidth:"calc(100vw - 24px)", cursor:"pointer" }}>
+      <span style={{ fontSize:17 }}>💜</span><span>{msg.frase}</span><span style={{ opacity:.5, marginLeft:4 }}>✕</span>
+    </div>
+  );
+}
+
 // ── Página ─────────────────────────────────────────────────────────────────
 function FinanceiroApp({ senha, sair }) {
   const now = new Date();
@@ -3791,6 +3868,7 @@ function FinanceiroApp({ senha, sair }) {
     <div className={"fin-app" + (ocultar ? " fin-ocultar" : "")} style={{ minHeight:"100vh", background:P.bg, fontFamily:FONT, color:P.tinta }}
       onDragOver={e => { if (!investir && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); setDrag(true); } }}>
       <style>{CSS()}</style>
+      <Motivacao rows={rows} ocultar={ocultar}/>
 
       {/* menu lateral (computador) */}
       <aside className="fin-side">
