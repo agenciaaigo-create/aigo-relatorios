@@ -68,6 +68,7 @@ const CHIPS = {
   servico: [
     ["Social Media", "#1F5FBF", "#FFFFFF"],
     ["Fotografia", "#5B2BA6", "#FFFFFF"],
+    ["Natal", "#C62828", "#FFFFFF"],
     ["Outro", "#E8EAED", "#3C4043"],
   ],
   tipo: [
@@ -1127,16 +1128,18 @@ function UltimosMeses({ serie, onPick, soGastos, titulo = "📊 Últimos 6 meses
 }
 
 // ── De onde vem o dinheiro ─────────────────────────────────────────────────
-function DeOndeVem({ receitas }) {
+function DeOndeVem({ receitas, onMudarServico }) {
   const [aberto, setAberto] = useState(null);   // fatia clicada: mostra as receitas dela
   const total = receitas.reduce((s, r) => s + r.valor, 0);
-  const sm = receitas.filter(r => r.servico === "Social Media").reduce((s, r) => s + r.valor, 0);
-  const foto = receitas.filter(r => r.servico === "Fotografia").reduce((s, r) => s + r.valor, 0);
-  const outro = total - sm - foto;
+  // uma fatia por serviço (Social Media, Fotografia, Natal, Outro e os que você criar)
+  const porServ = {};
+  receitas.forEach(r => { const k = r.servico || "Outro"; porServ[k] = (porServ[k] || 0) + r.valor; });
+  const corServ = n => corChip("servico", n) || CHIPS.servico.find(o => o[0] === n)?.[1] || "#9A94AC";
+  const fatias = Object.entries(porServ).filter(([, v]) => v > 0).sort((a, b) => (a[0] === "Outro") - (b[0] === "Outro") || b[1] - a[1])
+    .map(([n, v]) => [n, v, n === "Outro" ? "#9A94AC" : corServ(n)]);
   const por = {};
   receitas.forEach(r => { const k = r.descricao.trim() || "(sem nome)"; por[k] = (por[k] || 0) + r.valor; });
   const top = Object.entries(por).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const fatias = [["Social Media", sm, "#1F5FBF"], ["Fotografia", foto, "#5B2BA6"], ["Outro", outro, "#9A94AC"]].filter(f => f[1] > 0);
   return (
     <div style={caixaBloco}>
       <Cabeca titulo="💜 De onde vem o dinheiro"/>
@@ -1144,22 +1147,32 @@ function DeOndeVem({ receitas }) {
         {!total ? <div style={{ fontSize:12, color:P.suave, textAlign:"center", padding:"10px 0" }}>Nenhuma receita lançada neste mês.</div> : <>
           <div style={{ display:"flex", height:22, borderRadius:5, overflow:"hidden", gap:2 }}>
             {fatias.map(([n, v, c]) => (
-              <div key={n} title={`${n}: ${brl(v)} · clique para ver`} onClick={() => setAberto(x => x === n ? null : n)} style={{ width:`${v / total * 100}%`, background:c, color:"#fff", fontSize:10.5, fontWeight:700,
+              <div key={n} title={`${n}: ${brl(v)} · clique para ver`} onClick={() => setAberto(x => x === n ? null : n)} style={{ width:`${v / total * 100}%`, background:c, color:textoSobre(c), fontSize:10.5, fontWeight:700,
                 padding:"4px 8px", whiteSpace:"nowrap", overflow:"hidden", cursor:"pointer", opacity: aberto && aberto !== n ? .45 : 1 }}>{n} {(v / total * 100).toFixed(0)}%</div>
             ))}
           </div>
-          <div style={{ display:"flex", justifyContent:"space-between", marginTop:5, fontSize:11, color:P.suave }}>
+          <div style={{ display:"flex", justifyContent:"space-between", flexWrap:"wrap", gap:"2px 10px", marginTop:5, fontSize:11, color:P.suave }}>
             {fatias.map(([n, v, c]) => <button key={n} onClick={() => setAberto(x => x === n ? null : n)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT,
               fontSize:11, cursor:"pointer", color: aberto === n ? c : P.suave, fontWeight: aberto === n ? 800 : 500, textDecoration:"underline dotted" }}>{n}: {brl(v)} {aberto === n ? "▲" : "▼"}</button>)}
           </div>
           {aberto && (() => {
-            const lista = receitas.filter(r => aberto === "Outro" ? r.servico !== "Social Media" && r.servico !== "Fotografia" : r.servico === aberto).sort((a, b) => b.valor - a.valor);
+            const lista = receitas.filter(r => (r.servico || "Outro") === aberto).sort((a, b) => b.valor - a.valor);
             return <div style={{ background:P.lilasClaro, borderRadius:8, padding:"6px 10px", marginTop:8 }}>
               <div style={{ fontSize:11, fontWeight:800, color:P.roxo, marginBottom:2 }}>{aberto} · {lista.length} receita{lista.length !== 1 ? "s" : ""}</div>
-              {lista.map(r => <div key={r.id} style={{ display:"flex", gap:8, fontSize:11, padding:"3px 0", borderTop:`1px solid ${P.linha}` }}>
+              {lista.map(r => <div key={r.id} style={{ display:"flex", alignItems:"center", gap:8, fontSize:11, padding:"3px 0", borderTop:`1px solid ${P.linha}` }}>
                 <span style={{ color:P.suave, width:40 }}>{r.dia ? `${pad(r.dia)}/${r.mes.slice(5)}` : "—"}</span>
                 <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{r.descricao || "—"}</span>
-                <b style={{ marginLeft:"auto", whiteSpace:"nowrap" }}>{brl(r.valor)}</b></div>)}
+                <b style={{ marginLeft:"auto", whiteSpace:"nowrap" }}>{brl(r.valor)}</b>
+                {onMudarServico && <select value={r.servico || "Outro"} onChange={e => onMudarServico(r.id, e.target.value)} title="Mudar o serviço desta receita"
+                  style={{ fontFamily:FONT, fontSize:10.5, color:P.suave, border:`1px solid ${P.linha}`, borderRadius:6, background:P.papel, padding:"1px 4px", maxWidth:120 }}>
+                  {opcoesChip("servico").map(o => <option key={o} value={o}>{o}</option>)}</select>}
+              </div>)}
+              {onMudarServico && lista.length > 1 && <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:6, fontSize:11, color:P.suave }}>
+                Mudar todas para
+                <select value="" onChange={e => { const v = e.target.value; if (v) { lista.forEach(r => onMudarServico(r.id, v)); setAberto(v); } }}
+                  style={{ fontFamily:FONT, fontSize:11, border:`1px solid ${P.linha}`, borderRadius:6, background:P.papel, padding:"2px 6px" }}>
+                  <option value="">escolha…</option>
+                  {opcoesChip("servico").filter(o => o !== aberto).map(o => <option key={o} value={o}>{o}</option>)}</select></div>}
             </div>;
           })()}
           <div style={{ fontSize:11.5, fontWeight:800, margin:"12px 0 6px" }}>Maiores clientes do mês</div>
@@ -4143,7 +4156,7 @@ function FinanceiroApp({ senha, sair }) {
               <ParaOndeFoi key={mes} rows={analise.gastosMes} anteriores={analise.anteriores} compararCom={analise.nomeAnt} atualNome={MESES[aba]?.toLowerCase()}/>
               <div style={{ display:"flex", flexDirection:"column", gap:14, minWidth:0 }}>
                 <UltimosMeses serie={analise.serie} onPick={m => { const d = analise.serie.find(x => x.mes === m); if (d) { setAno(d.ano); setAba(d.mes); } }}/>
-                <DeOndeVem receitas={bySec("receita")}/>
+                <DeOndeVem receitas={bySec("receita")} onMudarServico={(id, v) => edit(id, { servico:v })}/>
               </div>
             </div>
             <div style={{ marginTop:14 }}>
