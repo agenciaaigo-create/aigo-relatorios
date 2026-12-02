@@ -1128,6 +1128,7 @@ function UltimosMeses({ serie, onPick, soGastos, titulo = "📊 Últimos 6 meses
 
 // ── De onde vem o dinheiro ─────────────────────────────────────────────────
 function DeOndeVem({ receitas }) {
+  const [aberto, setAberto] = useState(null);   // fatia clicada: mostra as receitas dela
   const total = receitas.reduce((s, r) => s + r.valor, 0);
   const sm = receitas.filter(r => r.servico === "Social Media").reduce((s, r) => s + r.valor, 0);
   const foto = receitas.filter(r => r.servico === "Fotografia").reduce((s, r) => s + r.valor, 0);
@@ -1143,13 +1144,24 @@ function DeOndeVem({ receitas }) {
         {!total ? <div style={{ fontSize:12, color:P.suave, textAlign:"center", padding:"10px 0" }}>Nenhuma receita lançada neste mês.</div> : <>
           <div style={{ display:"flex", height:22, borderRadius:5, overflow:"hidden", gap:2 }}>
             {fatias.map(([n, v, c]) => (
-              <div key={n} title={`${n}: ${brl(v)}`} style={{ width:`${v / total * 100}%`, background:c, color:"#fff", fontSize:10.5, fontWeight:700,
-                padding:"4px 8px", whiteSpace:"nowrap", overflow:"hidden" }}>{n} {(v / total * 100).toFixed(0)}%</div>
+              <div key={n} title={`${n}: ${brl(v)} · clique para ver`} onClick={() => setAberto(x => x === n ? null : n)} style={{ width:`${v / total * 100}%`, background:c, color:"#fff", fontSize:10.5, fontWeight:700,
+                padding:"4px 8px", whiteSpace:"nowrap", overflow:"hidden", cursor:"pointer", opacity: aberto && aberto !== n ? .45 : 1 }}>{n} {(v / total * 100).toFixed(0)}%</div>
             ))}
           </div>
           <div style={{ display:"flex", justifyContent:"space-between", marginTop:5, fontSize:11, color:P.suave }}>
-            {fatias.map(([n, v]) => <span key={n}>{n}: {brl(v)}</span>)}
+            {fatias.map(([n, v, c]) => <button key={n} onClick={() => setAberto(x => x === n ? null : n)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT,
+              fontSize:11, cursor:"pointer", color: aberto === n ? c : P.suave, fontWeight: aberto === n ? 800 : 500, textDecoration:"underline dotted" }}>{n}: {brl(v)} {aberto === n ? "▲" : "▼"}</button>)}
           </div>
+          {aberto && (() => {
+            const lista = receitas.filter(r => aberto === "Outro" ? r.servico !== "Social Media" && r.servico !== "Fotografia" : r.servico === aberto).sort((a, b) => b.valor - a.valor);
+            return <div style={{ background:P.lilasClaro, borderRadius:8, padding:"6px 10px", marginTop:8 }}>
+              <div style={{ fontSize:11, fontWeight:800, color:P.roxo, marginBottom:2 }}>{aberto} · {lista.length} receita{lista.length !== 1 ? "s" : ""}</div>
+              {lista.map(r => <div key={r.id} style={{ display:"flex", gap:8, fontSize:11, padding:"3px 0", borderTop:`1px solid ${P.linha}` }}>
+                <span style={{ color:P.suave, width:40 }}>{r.dia ? `${pad(r.dia)}/${r.mes.slice(5)}` : "—"}</span>
+                <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{r.descricao || "—"}</span>
+                <b style={{ marginLeft:"auto", whiteSpace:"nowrap" }}>{brl(r.valor)}</b></div>)}
+            </div>;
+          })()}
           <div style={{ fontSize:11.5, fontWeight:800, margin:"12px 0 6px" }}>Maiores clientes do mês</div>
           {top.map(([n, v], i) => (
             <div key={n} style={{ display:"flex", justifyContent:"space-between", padding:"3px 0", fontSize:11.5 }}>
