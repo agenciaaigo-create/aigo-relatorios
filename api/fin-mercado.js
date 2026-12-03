@@ -29,7 +29,7 @@ async function cdi(desde) {
   return out.map(x => ({ data: x.data.split("/").reverse().join("-"), taxa: Number(x.valor) })).filter(x => x.taxa >= 0);
 }
 
-async function acaoYahoo(t, desde) {
+export async function acaoYahoo(t, desde) {
   const p1 = Math.floor(new Date(desde + "T00:00:00Z").getTime() / 1000) - 7 * 86400, p2 = Math.floor(Date.now() / 1000) + 86400;
   const j = await buscar(`https://query1.finance.yahoo.com/v8/finance/chart/${t}.SA?period1=${p1}&period2=${p2}&interval=1d`);
   const r = j?.chart?.result?.[0];
@@ -43,7 +43,7 @@ async function acaoYahoo(t, desde) {
   return { preco: r.meta.regularMarketPrice, anterior: ant ?? null,
     hora: r.meta.regularMarketTime ? new Date(r.meta.regularMarketTime * 1000).toISOString() : null, hist, fonte: "Yahoo Finance" };
 }
-async function acaoBrapi(t, desde) {
+export async function acaoBrapi(t, desde) {
   const tok = process.env.BRAPI_TOKEN ? `&token=${process.env.BRAPI_TOKEN}` : "";
   const j = await buscar(`https://brapi.dev/api/quote/${t}?range=3mo&interval=1d${tok}`);
   const r = j?.results?.[0];

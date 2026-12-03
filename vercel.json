@@ -18,5 +18,11 @@
     "api/ler-financeiro.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/fin-avisos",
+      "schedule": "0 16 * * 1-5"
+    }
+  ]
 }
