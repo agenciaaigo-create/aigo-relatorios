@@ -1,0 +1,12 @@
+{
+  "name": "Financeiro ai.go",
+  "short_name": "Financeiro",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F4FB",
+  "theme_color": "#3B1C7E",
+  "icons": [
+    { "src": "/icone-fin-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icone-fin-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

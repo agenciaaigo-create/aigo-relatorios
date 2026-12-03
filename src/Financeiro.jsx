@@ -1528,6 +1528,7 @@ function liquidoHoje(it, movs, merc) {
   return (it.liq || it.saldo || 0) + entrou + rend * (1 - aliquotaIR(dias));
 }
 // Compras e vendas de uma ação em ordem, com o preço médio depois de cada uma (venda não muda o preço médio)
+const LIMITE_COMPRA = .02;   // avisa quando a cotação fica até 2% acima do preço médio (ou abaixo dele)
 function opsAcao(it, movs) {
   const ops = [];
   if ((it.qtd || 0) > 0 && (it.custo || 0) > 0) ops.push({ id:it.id + "-base", data:it.dataBase, qtd:it.qtd, valor:it.custo, venda:false, upd:0 });
@@ -1588,6 +1589,7 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
   const [porBanco, setPorBanco] = useState(false);
   const [form, setForm] = useState(null);      // investimento sendo criado/editado
   const [formMov, setFormMov] = useState(null);
+  const [avisos, setAvisos] = useState(false);
   const movsProj = [...movs, ...planos.filter(p => p.data >= hojeStr())];   // o que aconteceu + o que ainda vai acontecer
   function feito(pl) {
     const id = pl.orig || pl.id, raw = invest[id] || pl;
@@ -1680,8 +1682,10 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
           <Btn onClick={() => setFormMov({ data:hoje, tipo:"aporte", inv:itens[0]?.id })}>+ Aporte / resgate / ↔</Btn>
           <Btn onClick={() => setForm({ tipo:"cdi", pct:100, dataBase:hoje })}>+ Investimento</Btn>
           <Btn onClick={() => setVista(x => x === "cartoes" ? "tabela" : "cartoes")}>{vista === "cartoes" ? "☰ Editar" : "▦ Cartões"}</Btn>
+          <Btn onClick={() => setAvisos(true)}>🔔 Avisos</Btn>
         </div>
       </div>
+      {avisos && <AvisosCelular onFechar={() => setAvisos(false)} setMsg={setMsg}/>}
 
       <div className="fin-kpis">
         <div style={caixaK}><div style={rotK}>Patrimônio investido</div><div style={{ fontSize:22, fontWeight:900, marginTop:3 }}>{v(patrimonio)}</div>
@@ -1758,6 +1762,14 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
                   <span style={{ fontSize:10.5, color:P.suave }}>
                     {a ? <>Cotação {brl(a.preco)}{varDia != null && <b style={{ color: varDia >= 0 ? P.verde : P.vermelho }}> {pctFmt(varDia)} hoje</b>}</> : "cotação indisponível"}
                     {q ? ` · preço médio ${brl(opsAcao(it, movs).medio || custo / q)}` : ""}</span>
+                  {(() => {   // 🛒 cotação abaixo (ou até 2% acima) do preço médio: boa hora para comprar mais?
+                    const pm = q ? (opsAcao(it, movs).medio || custo / q) : 0;
+                    if (!a?.preco || !pm || a.preco > pm * (1 + LIMITE_COMPRA)) return null;
+                    const abaixo = a.preco < pm;
+                    return <div style={{ marginTop:4, background: abaixo ? "#E3F4E8" : "#FFF4D6", color: abaixo ? P.verde : "#8A6500", borderRadius:9, padding:"6px 9px", fontSize:11.5, fontWeight:700 }}>
+                      🛒 {abaixo ? "Abaixo do seu preço médio" : "Perto do seu preço médio"}
+                      <div style={{ fontWeight:500 }}>{brl(a.preco)} hoje · você pagou {brl(pm)}{abaixo ? ` (${pctFmt((a.preco / pm - 1) * 100)})` : ""}</div></div>;
+                  })()}
                 </>}
                 {it.tipo === "caixa" && <span style={{ fontSize:10.5, color:P.suave }}>parado na conta, esperando para investir</span>}
                 {it.tipo === "caixa" && <button onClick={() => setFormMov({ data:hoje, tipo:"transf", inv:it.id, para:"" })}
@@ -2099,6 +2111,77 @@ function LinhaMov({ m, itens, v, onApagar, onTransformar, onInfo, data }) {
       {onTransformar && <button onClick={() => onTransformar(m, "editar")} title="Editar (valor, cotas, data…)" style={{ border:"none", background:"none", color:P.roxo, cursor:"pointer", fontSize:13 }}>✎</button>}
       <button onClick={() => window.confirm("Apagar esta movimentação?") && onApagar(m.orig || m.id)} title="Apagar" style={{ border:"none", background:"none", color:P.vermelho, cursor:"pointer" }}>✕</button>
     </div>
+  );
+}
+
+// ── 🔔 Avisos no celular (Web Push): ação perto ou abaixo do preço médio ──
+const b64Url = t => { const p = "=".repeat((4 - t.length % 4) % 4); return Uint8Array.from(atob((t + p).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)); };
+const ehIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const instalado = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+function AvisosCelular({ onFechar, setMsg }) {
+  const suporta = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const [estado, setEstado] = useState("vendo");   // vendo | ligado | desligado | trabalhando
+  const [erro, setErro] = useState("");
+  const senha = () => { try { return localStorage.getItem(SENHA_KEY) || ""; } catch { return ""; } };
+  const api = (metodo, corpo) => fetch("/api/fin-avisos" + (metodo === "GET" ? "?chave=1" : ""), { method:metodo,
+    headers:{ "Content-Type":"application/json", "x-fin-senha": senha() }, ...(corpo ? { body:JSON.stringify(corpo) } : {}) })
+    .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Erro ${r.status}`); return j; });
+  useEffect(() => { if (!suporta) return;
+    navigator.serviceWorker.getRegistration("/sw-fin.js").then(reg => reg?.pushManager.getSubscription()).then(sub => setEstado(sub ? "ligado" : "desligado")).catch(() => setEstado("desligado")); }, []);
+  async function ligar() {
+    setErro(""); setEstado("trabalhando");
+    try {
+      if (await Notification.requestPermission() !== "granted") throw new Error("Você não permitiu as notificações. Dá para liberar nos Ajustes do aparelho.");
+      const reg = await navigator.serviceWorker.register("/sw-fin.js"); await navigator.serviceWorker.ready;
+      const { publicKey } = await api("GET");
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: b64Url(publicKey) });
+      await api("POST", { acao:"inscrever", sub: sub.toJSON() });
+      await api("POST", { acao:"testar" });
+      setEstado("ligado"); setMsg?.("🔔 Avisos ligados! Mandei uma notificação de teste.");
+    } catch (e) { setErro(e.message); setEstado("desligado"); }
+  }
+  async function desligar() {
+    setEstado("trabalhando");
+    try { const reg = await navigator.serviceWorker.getRegistration("/sw-fin.js"); const sub = await reg?.pushManager.getSubscription();
+      if (sub) { await api("POST", { acao:"sair", endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } setEstado("desligado"); }
+    catch (e) { setErro(e.message); setEstado("ligado"); }
+  }
+  async function testar() { setErro(""); try { const j = await api("POST", { acao:"testar" }); setMsg?.(j.enviados ? "🔔 Notificação de teste enviada." : "Nenhum aparelho recebeu. Tente desligar e ligar de novo."); } catch (e) { setErro(e.message); } }
+  const precisaInstalar = ehIOS() && !instalado();
+  return (
+    <Janela titulo="🔔 Avisos no celular" onFechar={onFechar}>
+      <div style={{ fontSize:13, lineHeight:1.5, color:P.tinta }}>
+        Quando uma ação ficar <b>abaixo</b> ou <b>até 2% acima</b> do preço médio que você pagou, você recebe uma notificação
+        (nos dias úteis, uma vez por dia, por volta das 13h).
+      </div>
+      <div style={{ background:P.lilasClaro, borderRadius:12, padding:"12px 14px", margin:"14px 0", display:"flex", gap:10, alignItems:"center" }}>
+        <img src="/icone-fin-192.png" alt="" style={{ width:38, height:38, borderRadius:9 }}/>
+        <div style={{ fontSize:12.5 }}><b>🛒 Bradesco abaixo do seu preço</b><div style={{ color:P.suave }}>BBDC4 está R$ 13,20 hoje. Você pagou em média R$ 13,56.</div></div>
+      </div>
+      {precisaInstalar ? (
+        <div style={{ fontSize:12.5, lineHeight:1.6 }}>
+          <b>No iPhone/iPad, primeiro salve o site na Tela de Início:</b>
+          <ol style={{ margin:"6px 0 0", paddingLeft:20 }}>
+            <li>No Safari, toque em <b>Compartilhar</b> (o quadrado com a setinha).</li>
+            <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+            <li>Abra o Financeiro pelo <b>ícone novo</b>, entre e volte aqui em 🔔 Avisos.</li>
+          </ol>
+        </div>
+      ) : !suporta ? (
+        <div style={{ fontSize:12.5, color:P.vermelho }}>Este navegador não aceita notificações. Tente pelo Safari ou Chrome atualizados.</div>
+      ) : (
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
+          {estado === "ligado" ? <>
+            <span style={{ fontSize:12.5, fontWeight:800, color:P.verde }}>✓ Ligado neste aparelho</span>
+            <Btn onClick={testar} style={{ marginLeft:"auto" }}>Enviar teste</Btn>
+            <Btn onClick={desligar}>Desligar</Btn>
+          </> : <Btn primary onClick={ligar} disabled={estado === "trabalhando" || estado === "vendo"} style={{ marginLeft:"auto" }}>
+            {estado === "trabalhando" ? "Ligando…" : "🔔 Ligar avisos neste aparelho"}</Btn>}
+        </div>
+      )}
+      {erro && <div style={{ fontSize:12, color:P.vermelho, marginTop:10 }}>{erro}</div>}
+      <div style={{ fontSize:10.5, color:P.suave, marginTop:12 }}>Ligue em cada aparelho onde quiser receber. Isto não é recomendação de investimento.</div>
+    </Janela>
   );
 }
 
@@ -3400,6 +3483,13 @@ function Motivacao({ rows, ocultar }) {
 }
 
 // ── Página ─────────────────────────────────────────────────────────────────
+// Site salvo na Tela de Início (iPhone): nome, ícone e manifest (precisa para os avisos no celular)
+if (typeof document !== "undefined" && import.meta.env.VITE_APP === "financeiro" && !document.querySelector('link[rel="manifest"]')) {
+  [["link", { rel:"manifest", href:"/manifest-fin.webmanifest" }], ["link", { rel:"apple-touch-icon", href:"/icone-fin-192.png" }],
+   ["meta", { name:"apple-mobile-web-app-capable", content:"yes" }], ["meta", { name:"apple-mobile-web-app-title", content:"Financeiro" }],
+   ["meta", { name:"theme-color", content:"#3B1C7E" }]].forEach(([tag, at]) => { const el = document.createElement(tag); Object.assign(el, at); document.head.appendChild(el); });
+  document.title = "Financeiro ai.go";
+}
 function FinanceiroApp({ senha, sair }) {
   const now = new Date();
   const [rows, setRows] = useState(load);
