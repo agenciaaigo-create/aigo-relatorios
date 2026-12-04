@@ -287,11 +287,9 @@ function aplicarTema(escuro) {
 const CSS = () => `@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap');
 @keyframes finMotivIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
 @keyframes finMotivFundo{from{opacity:0}to{opacity:1}}
-@keyframes finMotivDesce{from{opacity:0;transform:translate(-50%,-14px)}to{opacity:1;transform:translate(-50%,0)}}
 @keyframes finMotivTempo{from{width:100%}to{width:0}}
 .fin-motiv-fundo{animation:finMotivFundo .35s ease}
 .fin-motiv-card{animation:finMotivIn .45s cubic-bezier(.2,.8,.2,1)}
-.fin-motiv-faixa{transform:translateX(-50%);animation:finMotivDesce .4s ease}
 .fin-motiv-tempo{animation-name:finMotivTempo;animation-timing-function:linear;animation-fill-mode:forwards}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:${P.bg}}
@@ -3424,6 +3422,12 @@ const FRASES = [   // afirmações no espírito da lei da atração
   "Sou grata pelo dinheiro que entra e pelas portas que se abrem.", "Meus sonhos estão se realizando agora.", "Eu atraio paz, saúde e prosperidade.",
 ];
 const MOTIV_DIA = "aigo-fin-motiv-dia";
+const TEMAS_MOTIV = [   // [ícone, fundo] sorteados a cada vez
+  ["🌟", "linear-gradient(135deg,#3B1C7E,#6B3FD1)"], ["✨", "linear-gradient(135deg,#4C27A0,#C2185B)"], ["🍀", "linear-gradient(135deg,#145A32,#2E9E5B)"],
+  ["🌈", "linear-gradient(135deg,#5B2BA6,#E07020)"], ["🦋", "linear-gradient(135deg,#1F3C88,#6B3FD1)"], ["🌸", "linear-gradient(135deg,#8E2463,#E87BA4)"],
+  ["💫", "linear-gradient(135deg,#1F1633,#5B2BA6)"], ["🌻", "linear-gradient(135deg,#A0522D,#EDA100)"], ["💎", "linear-gradient(135deg,#0E5A6B,#2A78D6)"],
+  ["🔮", "linear-gradient(135deg,#3B1C7E,#8E44AD)"],
+];
 function numerosMotiv(rows) {
   const d = new Date(), mk = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
   const ant = d.getMonth() ? `${d.getFullYear()}-${pad(d.getMonth())}` : `${d.getFullYear() - 1}-12`;
@@ -3448,36 +3452,31 @@ function Motivacao({ rows, ocultar }) {
   const sorte = l => l[Math.floor(Math.random() * l.length)];
   useEffect(() => {
     const t = setTimeout(() => {   // espera um pouco: os dados da nuvem chegam primeiro
-      const hoje = hojeStr(); let primeira = true;
-      try { primeira = localStorage.getItem(MOTIV_DIA) !== hoje; localStorage.setItem(MOTIV_DIA, hoje); } catch {}
+      // sempre a tela cheia; na 1ª vez do dia vem a frase do dia, nas outras uma frase sorteada (sem repetir a última)
+      const hoje = hojeStr(); let primeira = true, ultima = -1;
+      try { primeira = localStorage.getItem(MOTIV_DIA) !== hoje; localStorage.setItem(MOTIV_DIA, hoje); ultima = +(localStorage.getItem(MOTIV_DIA + "-ult") ?? -1); } catch {}
       const nums = ocultar ? [] : numerosMotiv(rowsRef.current);
-      const dia = Math.floor(Date.now() / 864e5);
-      setMsg(primeira ? { grande:true, frase: FRASES[dia % FRASES.length], extra: nums.length ? sorte(nums) : "" }
-        : { grande:false, frase: nums.length ? sorte(nums) : sorte(FRASES) });
+      let i = Math.floor(Date.now() / 864e5) % FRASES.length;
+      if (!primeira) do { i = Math.floor(Math.random() * FRASES.length); } while (i === ultima && FRASES.length > 1);
+      try { localStorage.setItem(MOTIV_DIA + "-ult", String(i)); } catch {}
+      setMsg({ frase: FRASES[i], extra: nums.length ? sorte(nums) : "", tema: sorte(TEMAS_MOTIV) });
     }, 1500);
     return () => clearTimeout(t);
   }, []);
-  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), msg.grande ? 4500 : 4000); return () => clearTimeout(t); }, [msg]);
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 4500); return () => clearTimeout(t); }, [msg]);
   if (!msg) return null;
-  if (msg.grande) return (
+  return (
     <div onClick={() => setMsg(null)} className="fin-motiv-fundo" style={{ position:"fixed", inset:0, zIndex:200, background:"rgba(31,22,51,.45)",
       backdropFilter:"blur(3px)", WebkitBackdropFilter:"blur(3px)", display:"flex", alignItems:"center", justifyContent:"center", padding:20, cursor:"pointer" }}>
-      <div className="fin-motiv-card" style={{ background:"linear-gradient(135deg,#3B1C7E,#6B3FD1)", color:"#fff", borderRadius:24, padding:"36px 40px", maxWidth:520,
+      <div className="fin-motiv-card" style={{ background:msg.tema[1], color:"#fff", borderRadius:24, padding:"36px 40px", maxWidth:520,
         width:"100%", textAlign:"center", boxShadow:"0 30px 80px rgba(0,0,0,.3)", fontFamily:FONT }}>
-        <div style={{ fontSize:42 }}>🌟</div>
+        <div style={{ fontSize:46 }}>{msg.tema[0]}</div>
         <div style={{ fontSize:11.5, letterSpacing:".14em", fontWeight:700, opacity:.75, marginTop:6 }}>MENSAGEM DO DIA</div>
         <div style={{ fontSize:22, fontWeight:800, marginTop:10, lineHeight:1.35 }}>“{msg.frase}”</div>
         {msg.extra && <div style={{ fontSize:13.5, opacity:.9, marginTop:14 }}>{msg.extra}</div>}
         <div style={{ height:3, background:"rgba(255,255,255,.2)", borderRadius:3, marginTop:20, overflow:"hidden" }}>
           <div className="fin-motiv-tempo" style={{ height:"100%", background:"#fff", animationDuration:"4.5s" }}/></div>
       </div>
-    </div>
-  );
-  return (
-    <div className="fin-motiv-faixa" onClick={() => setMsg(null)} style={{ position:"fixed", top:128, left:"50%", zIndex:200, background:"#1F1633", color:"#fff",
-      borderRadius:999, padding:"11px 20px", fontFamily:FONT, fontSize:13.5, fontWeight:600, boxShadow:"0 12px 30px rgba(0,0,0,.25)", display:"flex",
-      alignItems:"center", gap:10, maxWidth:"calc(100vw - 24px)", cursor:"pointer" }}>
-      <span style={{ fontSize:17 }}>💜</span><span>{msg.frase}</span><span style={{ opacity:.5, marginLeft:4 }}>✕</span>
     </div>
   );
 }
