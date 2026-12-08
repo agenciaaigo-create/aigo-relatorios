@@ -118,6 +118,25 @@ Responda APENAS com JSON válido, sem markdown:
 {"lancamentos":[{"secao":"","data":"","descricao":"","valor":0,"forma":"","status":"","info":"","compra":"","categoria":"","servico":"","tipo":""}]}`;
 }
 
+// formato exigido da resposta (structured outputs): a IA não consegue devolver JSON quebrado
+const CAMPOS = ["secao", "data", "descricao", "forma", "status", "info", "compra", "categoria", "classeCasa", "classeExtra", "servico", "tipo"];
+const SCHEMA = {
+  type: "object",
+  properties: {
+    lancamentos: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { ...Object.fromEntries(CAMPOS.map(k => [k, { type: "string" }])), valor: { type: "number" } },
+        required: [...CAMPOS, "valor"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["lancamentos"],
+  additionalProperties: false,
+};
+
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -161,6 +180,7 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         model: "claude-haiku-5-5",
         max_tokens: 16000,
+        output_config: { format: { type: "json_schema", schema: SCHEMA } },
         messages: [{ role: "user", content }],
       }),
     });
@@ -177,6 +197,9 @@ export default async function handler(req, res) {
     const json = JSON.parse(text);
     if (json.stop_reason === "refusal") {
       return res.status(502).json({ error: "A IA não conseguiu ler esses arquivos. Tente de novo ou com outro print/PDF." });
+    }
+    if (json.stop_reason === "max_tokens") {
+      return res.status(502).json({ error: "Tinha lançamentos demais para ler de uma vez. Envie menos páginas/prints por vez (ex.: um PDF por vez)." });
     }
     const raw = (json.content || []).map(b => b.text || "").join("");
     const match = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
