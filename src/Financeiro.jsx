@@ -3829,7 +3829,8 @@ function FinanceiroApp({ senha, sair }) {
         const { ficam, tirados, marcados } = tirarJaSalvos(found, [...rows.filter(x => !x.auto), ...review.filter(x => !x.repetido)]);
         setReview(r => [...r, ...marcados]);
         setMsg(!ficam.length ? `✅ Os ${found.length} lançamentos desse print já estavam salvos — estão riscados em vermelho para você conferir.`
-          : `🔎 ${ficam.length} lançamento${ficam.length > 1 ? "s" : ""} novo${ficam.length > 1 ? "s" : ""} encontrado${ficam.length > 1 ? "s" : ""}.${repetidosTxt(tirados.length)} Confira abaixo e clique em "Salvar lançamentos" (sem isso eles não são salvos).`);
+          : `🔎 ${ficam.length} lançamento${ficam.length > 1 ? "s" : ""} novo${ficam.length > 1 ? "s" : ""} encontrado${ficam.length > 1 ? "s" : ""}.${repetidosTxt(tirados.length)} Confira abaixo e clique em "Salvar lançamentos" (sem isso eles não são salvos).`
+          + (out.parcial ? " ⚠️ O arquivo era grande e a leitura parou antes do fim: confira os últimos lançamentos e envie o resto separado (ex.: só as últimas páginas)." : ""));
       }
     } catch (e) { setMsg("⚠️ Erro: " + (e.message || String(e))); }
     setReading(false);
