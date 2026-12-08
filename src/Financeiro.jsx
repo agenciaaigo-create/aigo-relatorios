@@ -569,6 +569,15 @@ function lerCSVBanco(texto) {
   return { itens, pagamentos, estornos, entradas, cartao };
 }
 
+function lerBase64(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(",")[1] || "");
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+}
+
 function compressImage(file, total = 1) {
   const lado = total <= 4 ? 1568 : total <= 7 ? 1300 : 1100;
   return new Promise((res, rej) => {
@@ -3790,27 +3799,32 @@ function FinanceiroApp({ senha, sair }) {
   async function handleFiles(files) {
     const todos = [...files];
     const csvs = todos.filter(f => /\.csv$/i.test(f.name) || f.type === "text/csv");
+    const pdfArqs = todos.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
     files = todos.filter(f => f.type.startsWith("image/"));
     if (csvs.length) await importarCSV(csvs);
-    if (!files.length) { if (fileRef.current) fileRef.current.value = ""; return; }
+    if (!files.length && !pdfArqs.length) { if (fileRef.current) fileRef.current.value = ""; return; }
     if (files.length > 10) { setMsg("⚠️ Envie no máximo 10 prints por vez."); return; }
+    if (pdfArqs.length > 3) { setMsg("⚠️ Envie no máximo 3 PDFs por vez."); return; }
+    if (pdfArqs.reduce((t, f) => t + f.size, 0) > 3 * 1024 * 1024) { setMsg("⚠️ PDF muito grande (máx. 3 MB). Envie um de cada vez ou só as páginas das compras."); return; }
     setReading(true);
-    setMsg(`Lendo ${files.length} print${files.length > 1 ? "s" : ""} com IA...`);
+    const oque = [files.length ? `${files.length} print${files.length > 1 ? "s" : ""}` : "", pdfArqs.length ? `${pdfArqs.length} PDF${pdfArqs.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" e ");
+    setMsg(`Lendo ${oque} com IA...`);
     try {
       const images = await Promise.all(files.map(f => compressImage(f, files.length)));
+      const pdfs = await Promise.all(pdfArqs.map(lerBase64));
       const resp = await fetch("/api/ler-financeiro", {
         method:"POST", headers:{ "Content-Type":"application/json", "x-fin-senha": senha },
-        body: JSON.stringify({ images, hoje: hojeISO(), mesAberto: mes || mesKey(ano, now.getMonth()), clientes: CLIENTS, opcoes: { ...OPTS, ...Object.fromEntries(Object.keys(CHIP_EXTRA).map(f => [f, opcoesChip(f)])),
+        body: JSON.stringify({ images, pdfs, hoje: hojeISO(), mesAberto: mes || mesKey(ano, now.getMonth()), clientes: CLIENTS, opcoes: { ...OPTS, ...Object.fromEntries(Object.keys(CHIP_EXTRA).map(f => [f, opcoesChip(f)])),
           categoria: listaCat("empresa"), grupo: listaCat("pessoal") }, espaco }),
       });
-      if (resp.status === 413) throw new Error("Imagens muito grandes. Tente com menos prints por vez.");
+      if (resp.status === 413) throw new Error("Arquivos muito grandes. Tente com menos prints ou um PDF por vez.");
       if (resp.status === 401) { sair(); return; }
       const out = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(out.error || `HTTP ${resp.status}`);
       const found = (out.lancamentos || []).map(t => fromAI(pessoal && !String(t.secao).startsWith("p_") ? { ...t, secao: t.secao === "fixo" ? "p_fixo" : "p_extra" }
         : !pessoal && String(t.secao).startsWith("p_") ? { ...t, secao:"variavel" } : t, mes || mesKey(ano, now.getMonth())))
         .filter(r => r.descricao.trim() || r.valor > 0);
-      if (!found.length) setMsg("⚠️ Não encontrei lançamentos nesses prints. Adicione a linha manualmente.");
+      if (!found.length) setMsg(`⚠️ Não encontrei lançamentos ${pdfArqs.length && !files.length ? "nesse PDF" : "nesses arquivos"}. Adicione a linha manualmente.`);
       else {
         const { ficam, tirados, marcados } = tirarJaSalvos(found, [...rows.filter(x => !x.auto), ...review.filter(x => !x.repetido)]);
         setReview(r => [...r, ...marcados]);
@@ -4007,7 +4021,7 @@ function FinanceiroApp({ senha, sair }) {
           <div style={{ marginLeft:"auto" }}/>
           {!investir && <button onClick={() => fileRef.current?.click()} disabled={reading} style={{ display:"inline-flex", alignItems:"center", gap:7, border:"none", background:P.roxo2, color:"#fff",
             borderRadius:10, padding:"8px 14px", fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>
-            <Ic n="camera" s={15}/><span className="fin-nome">{reading ? "Lendo…" : "Enviar prints"}</span></button>}
+            <Ic n="camera" s={15}/><span className="fin-nome">{reading ? "Lendo…" : "Enviar prints ou PDF"}</span></button>}
           {(() => {
             const hora = d => d ? " às " + d.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }) : "";
             const st = !salvo.ok ? ["#FFF0F0", "#C62828", "⚠ Não foi salvo", "O navegador não deixou salvar. Não use janela anônima."]
@@ -4053,14 +4067,14 @@ function FinanceiroApp({ senha, sair }) {
           <div style={{ fontSize:22, fontWeight:900, letterSpacing:"-.01em" }}>{titulo}</div>
           <div style={{ fontSize:16, fontWeight:700, color:P.roxo2 }}>· {pessoal ? "Pessoal" : "Empresa"}</div>
         </div>
-        {reading && <div style={{ background:P.lilasClaro, color:P.roxo2, borderRadius:12, padding:"10px 14px", fontSize:12.5, fontWeight:700, marginBottom:12 }}>Analisando os prints…</div>}
+        {reading && <div style={{ background:P.lilasClaro, color:P.roxo2, borderRadius:12, padding:"10px 14px", fontSize:12.5, fontWeight:700, marginBottom:12 }}>Analisando os arquivos…</div>}
 
-        <input ref={fileRef} type="file" accept="image/*,.csv,text/csv" multiple hidden onChange={e => handleFiles(e.target.files)}/>
+        <input ref={fileRef} type="file" accept="image/*,.csv,text/csv,.pdf,application/pdf" multiple hidden onChange={e => handleFiles(e.target.files)}/>
         {drag && <div onDragOver={e => { e.preventDefault(); }} onDragLeave={e => { if (e.target === e.currentTarget) setDrag(false); }}
           onDrop={e => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files); }}
           style={{ position:"fixed", inset:0, zIndex:60, background:"rgba(76,39,160,.18)", display:"grid", placeItems:"center", padding:20 }}>
           <div style={{ pointerEvents:"none", background:P.papel, border:`2.5px dashed ${P.roxo2}`, borderRadius:20, padding:"34px 46px", textAlign:"center", color:P.roxo2, boxShadow:"0 20px 50px rgba(40,20,80,.25)" }}>
-            <Ic n="upload" s={34}/><div style={{ fontSize:18, fontWeight:900, marginTop:8 }}>Solte aqui os prints ou o CSV</div>
+            <Ic n="upload" s={34}/><div style={{ fontSize:18, fontWeight:900, marginTop:8 }}>Solte aqui os prints, o PDF ou o CSV</div>
             <div style={{ fontSize:12.5, color:P.suave, marginTop:4 }}>{pessoal ? "vai para o Pessoal" : "vai para a Empresa"} · {titulo}</div></div>
         </div>}
 
