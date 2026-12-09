@@ -296,6 +296,7 @@ body{background:${P.bg}}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#cfc6e8;border-radius:6px}
 .fin-2col{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media (min-width:1100px){.fin-2col{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width:900px){.fin-giro-grid{grid-template-columns:1fr!important}}
 .fin-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
 @media (min-width:1200px){.fin-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.fin-kpis.fin-kpis5{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (max-width:560px){.fin-kpis{grid-template-columns:1fr}}
@@ -1575,11 +1576,179 @@ function useMercado(tickers, desde) {
   return m;
 }
 
+// 💰 Dinheiro de giro: dinheiro do dia a dia que fica uns dias num CDB e já sai.
+// Cada "rodada" = colocou (data) → tirou (saiu). Rendimento pelo CDI × % do CDB; "no seu bolso" desconta IOF (< 30 dias) e IR.
+const IOF_TAB = [96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3];
+const iofPct = dias => dias <= 0 ? 100 : dias >= 30 ? 0 : IOF_TAB[dias - 1];
+const diasEntre = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
+const GIRO_CFG = "_giro";
+const GIRO_ABA = "aigo-fin-giro-aba";
+function contaRodada(r, cdi, hoje) {
+  const fim = r.saiu || hoje, dias = diasEntre(r.data, fim);
+  const valEm = D => (r.valor || 0) * fatorCDI(cdi, r.pct || 100, r.data, D < r.data ? r.data : D > fim ? fim : D);
+  const bruto = valEm(fim) - (r.valor || 0);
+  const iof = r.tipo === "isento" ? 0 : bruto * iofPct(dias) / 100;
+  const ir = (bruto - iof) * aliquotaIR(dias);
+  const liq = bruto - iof - ir;
+  return { r, fim, dias, bruto, liq, prop: bruto > 0 ? liq / bruto : 0, valEm, aberta: !r.saiu };
+}
+function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
+  const cfg = invest[GIRO_CFG] && !invest[GIRO_CFG].apagado ? invest[GIRO_CFG] : null;
+  const rodadas = Object.entries(invest).filter(([, x]) => x.kind === "giro" && !x.apagado).map(([id, x]) => ({ id, ...x }))
+    .sort((a, b) => b.data.localeCompare(a.data) || (b.upd || 0) - (a.upd || 0));
+  const [form, setForm] = useState(null);      // { modo:"por"|"tirar"|"editar"|"cfg", ... }
+  const [ajuda, setAjuda] = useState(false);
+  const campo = { boxSizing:"border-box", border:`1px solid ${P.lilas}`, borderRadius:9, padding:"8px 10px", fontFamily:FONT, fontSize:14, color:P.tinta, background:P.papel };
+  const rot = { fontSize:10, fontWeight:800, letterSpacing:".06em", color:"#4F7A5B", textTransform:"uppercase" };
+  const mesAtual = hoje.slice(0, 7), anoAtual = hoje.slice(0, 4);
+  const contas = rodadas.map(r => contaRodada(r, merc.cdi, hoje));
+  const abertas = contas.filter(c => c.aberta);
+  const parado = abertas.reduce((t, c) => t + c.valEm(hoje), 0);
+  const desde = abertas.length ? abertas.map(c => c.r.data).sort()[0] : "";
+  const porDia = abertas.reduce((t, c) => t + c.valEm(hoje) * (merc.cdi.ultima || 0) / 100 * (c.r.pct || 100) / 100, 0);
+  // quanto rendeu num período [de, ate] (bruto e no bolso), somando todas as rodadas
+  const rendeuEntre = (de, ate) => contas.reduce((t, c) => { const b = c.valEm(ate) - c.valEm(de); return { b: t.b + b, l: t.l + b * c.prop }; }, { b:0, l:0 });
+  const mesR = rendeuEntre(fimDoMes(mesAnt(mesAtual)), hoje);
+  const anoR = rendeuEntre(`${+anoAtual - 1}-12-31`, hoje);
+  // mês a mês (só meses com rodada)
+  const mesesCom = [...new Set(contas.flatMap(c => { const out = []; for (let m = c.r.data.slice(0, 7); m <= c.fim.slice(0, 7); m = m.slice(5) === "12" ? `${+m.slice(0, 4) + 1}-01` : `${m.slice(0, 4)}-${pad(+m.slice(5) + 1)}`) out.push(m); return out; }))].sort().reverse().slice(0, 12);
+  const porMes = mesesCom.map(m => ({ m, ...rendeuEntre(fimDoMes(mesAnt(m)), m === mesAtual ? hoje : fimDoMes(m)) }));
+  const nomeMesG = m => `${MESES[+m.slice(5) - 1]}${m.slice(0, 4) !== anoAtual ? ` ${m.slice(0, 4)}` : ""}`;
+
+  function salvarCfg(f) {
+    const pct = parseValor(f.pctTxt);
+    if (!(pct > 0)) { setMsg("⚠️ Coloque quanto o CDB rende do CDI (ex.: 100)."); return; }
+    onSalvar(GIRO_CFG, { kind:"giro_cfg", instituicao: (f.instituicao || "").trim(), pct, tipo: f.isento ? "isento" : "iof" });
+    setForm(null); setMsg("✅ Pronto! Agora é só apertar \"+ Coloquei\" quando o dinheiro for para o CDB.");
+  }
+  function colocar(f) {
+    const valor = parseValor(f.valorTxt);
+    if (!(valor > 0) || !f.data) { setMsg("⚠️ Coloque o valor e a data."); return; }
+    if (f.id) onSalvar(f.id, { ...invest[f.id], valor, data: f.data, saiu: f.saiu || "" });
+    else onSalvar(uid(), { kind:"giro", valor, data: f.data, saiu:"", pct: cfg.pct, tipo: cfg.tipo, instituicao: cfg.instituicao || "" });
+    setForm(null); setMsg(f.id ? "✅ Rodada atualizada." : `✅ ${brl(valor)} rendendo no CDB desde ${dataBR(f.data)}.`);
+  }
+  // tirar: fecha as rodadas abertas, começando pela mais antiga (a que já pagou menos IOF); se tirou só uma parte, divide a rodada
+  function tirar(f) {
+    let resta = parseValor(f.valorTxt);
+    if (!(resta > 0) || !f.data) { setMsg("⚠️ Coloque o valor e a data."); return; }
+    const total = resta;
+    const ordem = [...abertas].map(c => c.r).sort((a, b) => a.data.localeCompare(b.data));
+    for (const r of ordem) {
+      if (resta <= 0.004) break;
+      if (r.data > f.data) continue;
+      const raw = invest[r.id];
+      if (resta >= (r.valor || 0) - 0.004) { onSalvar(r.id, { ...raw, saiu: f.data }); resta -= r.valor || 0; }
+      else { onSalvar(uid(), { ...raw, valor: resta, saiu: f.data }); onSalvar(r.id, { ...raw, valor: (r.valor || 0) - resta }); resta = 0; }
+    }
+    setForm(null);
+    setMsg(resta > 0.004 ? `⚠️ Tirei ${brl(total - resta)}: era tudo o que estava rendendo antes de ${dataBR(f.data)}.` : `✅ Saída de ${brl(total)} em ${dataBR(f.data)} registrada.`);
+  }
+
+  const formCfg = inicial => <GiroCfg inicial={inicial} onSalvar={salvarCfg} onCancelar={cfg ? () => setForm(null) : null} campo={campo}/>;
+
+  if (!cfg) return (
+    <div style={{ ...caixaBloco, padding:"26px 22px" }}>
+      <div style={{ fontSize:30 }}>💰</div>
+      <b style={{ fontSize:17, color:P.roxo }}>Dinheiro de giro no CDB</b>
+      <p style={{ fontSize:13, color:P.suave, maxWidth:620, margin:"6px 0 16px", lineHeight:1.6 }}>
+        Para o dinheiro que fica uns dias parado num CDB antes de você usar. Cada vez que colocar e tirar, o site mostra quanto rendeu nesses dias,
+        quanto rende por dia, e o total do mês e do ano. Separado dos seus investimentos.</p>
+      {formCfg({ pctTxt:"100", isento:false })}
+    </div>);
+
+  const th = { background:P.lilas, padding:"7px 12px", fontSize:11, textAlign:"left", fontWeight:800, whiteSpace:"nowrap" };
+  const td = { padding:"8px 12px", borderTop:`1px solid ${P.linha}`, fontSize:12.5, fontWeight:600, whiteSpace:"nowrap" };
+  const r_ = { textAlign:"right" };
+  const verde = x => ({ color: x >= 0 ? P.verde : P.vermelho, fontWeight:800 });
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+      <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px",
+        display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
+        <div style={{ fontSize:30 }}>💰</div>
+        <div><div style={rot}>Parado agora</div><div style={{ fontSize:18, fontWeight:900, color:P.tinta }}>{v(parado)}</div>
+          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>{desde ? `desde ${dataBR(desde).slice(0, 5)} · há ${diasEntre(desde, hoje)} dia${diasEntre(desde, hoje) !== 1 ? "s" : ""}` : "nada no CDB agora"}</div></div>
+        <div><div style={rot}>Rendendo por dia</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{porDia ? `≈ ${v(porDia)}` : "—"}</div>
+          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>bruto, em dia útil</div></div>
+        <div><div style={rot}>Rendeu em {MESES[+mesAtual.slice(5) - 1].toLowerCase()}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(mesR.l)}</div>
+          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(mesR.b)}</div></div>
+        <div><div style={rot}>Rendeu em {anoAtual}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(anoR.l)}</div>
+          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(anoR.b)}</div></div>
+        <div style={{ marginLeft:"auto", display:"flex", gap:8, flexWrap:"wrap" }}>
+          <Btn primary onClick={() => setForm({ modo:"por", data:hoje, valorTxt:"" })}>+ Coloquei</Btn>
+          <Btn onClick={() => setForm({ modo:"tirar", data:hoje, valorTxt: parado ? num(abertas.reduce((t, c) => t + (c.r.valor || 0), 0)) : "" })} disabled={!abertas.length}>− Tirei</Btn>
+          <Btn onClick={() => setForm({ modo:"cfg", instituicao: cfg.instituicao || "", pctTxt: String(cfg.pct || 100).replace(".", ","), isento: cfg.tipo === "isento" })} style={{ padding:"9px 11px" }}>⚙</Btn>
+        </div>
+      </div>
+
+      {form && (
+        <div style={{ ...caixaBloco, padding:"14px 16px", overflow:"visible" }}>
+          <b style={{ fontSize:13.5, color:P.roxo, display:"block", marginBottom:10 }}>
+            {form.modo === "cfg" ? "⚙ Seu CDB de giro" : form.modo === "tirar" ? "− Quanto você tirou do CDB?" : form.id ? "✎ Editar rodada" : "+ Quanto você colocou no CDB?"}</b>
+          {form.modo === "cfg" ? formCfg(form) : (
+            <div style={{ display:"flex", gap:10, flexWrap:"wrap", alignItems:"flex-end" }}>
+              <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>Valor (R$)<br/><input autoFocus style={{ ...campo, width:150 }} inputMode="decimal" value={form.valorTxt}
+                onChange={e => setForm(f => ({ ...f, valorTxt:e.target.value }))} onKeyDown={e => e.key === "Enter" && (form.modo === "tirar" ? tirar(form) : colocar(form))}/></label>
+              <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>{form.modo === "tirar" ? "Tirou em" : "Colocou em"}<br/><input type="date" style={campo} value={form.data} onChange={e => setForm(f => ({ ...f, data:e.target.value }))}/></label>
+              {form.id && <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>Tirou em (vazio = ainda rendendo)<br/><input type="date" style={campo} value={form.saiu || ""} onChange={e => setForm(f => ({ ...f, saiu:e.target.value }))}/></label>}
+              <Btn primary onClick={() => form.modo === "tirar" ? tirar(form) : colocar(form)}>Salvar</Btn>
+              <Btn onClick={() => setForm(null)}>Cancelar</Btn>
+              {form.modo === "tirar" && <span style={{ fontSize:11.5, color:P.suave, flexBasis:"100%" }}>Se tirou só uma parte, coloque só essa parte: o resto continua rendendo.</span>}
+            </div>)}
+        </div>)}
+
+      <div className="fin-giro-grid" style={{ display:"grid", gridTemplateColumns:"minmax(0,2.2fr) minmax(0,1fr)", gap:14, alignItems:"start" }}>
+        <div style={caixaBloco}>
+          <div style={{ padding:"11px 14px", display:"flex", gap:10, alignItems:"baseline", borderBottom:`1px solid ${P.linha}` }}>
+            <b style={{ fontSize:14 }}>Rodadas</b><span style={{ fontSize:11.5, color:P.suave }}>quanto cada vez rendeu{cfg.instituicao ? ` · CDB ${cfg.instituicao}` : ""} · {String(cfg.pct).replace(".", ",")}% do CDI</span></div>
+          {!rodadas.length ? <div style={{ padding:18, fontSize:12.5, color:P.suave, textAlign:"center" }}>Quando colocar dinheiro no CDB, aperte "+ Coloquei". Quando tirar, "− Tirei".</div> : (
+            <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}>
+              <thead><tr><th style={th}>Valor</th><th style={th}>Entrou</th><th style={th}>Saiu</th><th style={{ ...th, ...r_ }}>Dias</th><th style={{ ...th, ...r_ }}>Rendeu (bruto)</th><th style={{ ...th, ...r_ }}>No seu bolso*</th><th style={th}></th></tr></thead>
+              <tbody>{contas.map(c => (
+                <tr key={c.r.id}>
+                  <td style={td}>{v(c.r.valor)}</td><td style={td}>{dataBR(c.r.data).slice(0, 5)}</td>
+                  <td style={td}>{c.aberta ? <span style={{ color:P.verde, fontWeight:800 }}>rendendo…</span> : dataBR(c.r.saiu).slice(0, 5)}</td>
+                  <td style={{ ...td, ...r_ }}>{c.dias}</td><td style={{ ...td, ...r_, ...verde(c.bruto) }}>{vs(c.bruto)}</td><td style={{ ...td, ...r_, ...verde(c.liq) }}>{vs(c.liq)}</td>
+                  <td style={{ ...td, ...r_ }}>
+                    <button title="Editar" onClick={() => setForm({ modo:"editar", id:c.r.id, valorTxt:num(c.r.valor), data:c.r.data, saiu:c.r.saiu || "" })} style={{ border:"none", background:"none", cursor:"pointer", color:P.roxo2, fontSize:13 }}>✎</button>
+                    <button title="Apagar" onClick={() => { if (window.confirm(`Apagar a rodada de ${brl(c.r.valor)} (${dataBR(c.r.data)})?`)) onApagar(c.r.id); }} style={{ border:"none", background:"none", cursor:"pointer", color:P.vermelho, fontSize:13 }}>✕</button></td>
+                </tr>))}</tbody></table></div>)}
+          <div style={{ padding:"9px 14px", fontSize:11, color:P.suave, borderTop:`1px solid ${P.linha}`, lineHeight:1.5 }}>
+            * Estimativa pelo CDI oficial. {cfg.tipo === "isento" ? "Desconta o imposto de renda." : <>Desconta IOF e imposto de renda. Tirando com menos de 30 dias o banco cobra IOF, que leva boa parte do rendimento nos primeiros dias{" "}
+            <button onClick={() => setAjuda(a => !a)} style={{ border:"none", background:"none", color:P.roxo2, fontWeight:700, cursor:"pointer", fontSize:11, padding:0, fontFamily:FONT }}>{ajuda ? "esconder tabela" : "ver tabela"}</button>.</>}
+            {ajuda && cfg.tipo !== "isento" && <div style={{ marginTop:6 }}>O IOF leva do rendimento: 1 dia 96% · 3 dias 90% · 7 dias 76% · 10 dias 66% · 15 dias 50% · 20 dias 33% · 25 dias 16% · 30 dias ou mais: nada.</div>}
+          </div>
+        </div>
+        <div style={caixaBloco}>
+          <div style={{ padding:"11px 14px", borderBottom:`1px solid ${P.linha}` }}><b style={{ fontSize:14 }}>Mês a mês</b></div>
+          {!porMes.length ? <div style={{ padding:18, fontSize:12.5, color:P.suave, textAlign:"center" }}>—</div> : (
+            <table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}>
+              <thead><tr><th style={th}>Mês</th><th style={{ ...th, ...r_ }}>Bruto</th><th style={{ ...th, ...r_ }}>No bolso</th></tr></thead>
+              <tbody>{porMes.map(x => <tr key={x.m}><td style={td}>{nomeMesG(x.m)}{x.m === mesAtual ? " (até hoje)" : ""}</td>
+                <td style={{ ...td, ...r_, ...verde(x.b) }}>{vs(x.b)}</td><td style={{ ...td, ...r_, ...verde(x.l) }}>{vs(x.l)}</td></tr>)}</tbody></table>)}
+        </div>
+      </div>
+    </div>);
+}
+function GiroCfg({ inicial, onSalvar, onCancelar, campo }) {
+  const [f, setF] = useState(inicial);
+  const lab = { fontSize:12, fontWeight:700, color:P.suave };
+  return (
+    <div style={{ display:"flex", gap:10, flexWrap:"wrap", alignItems:"flex-end" }}>
+      <label style={lab}>Banco<br/><input style={{ ...campo, width:160 }} placeholder="ex.: Sicoob" value={f.instituicao || ""} onChange={e => setF(x => ({ ...x, instituicao:e.target.value }))}/></label>
+      <label style={lab}>Rende quanto do CDI (%)<br/><input style={{ ...campo, width:120 }} inputMode="decimal" value={f.pctTxt} onChange={e => setF(x => ({ ...x, pctTxt:e.target.value }))}/></label>
+      <label style={{ fontSize:12.5, fontWeight:600, color:P.tinta, display:"flex", alignItems:"center", gap:6, paddingBottom:8 }}>
+        <input type="checkbox" checked={!!f.isento} onChange={e => setF(x => ({ ...x, isento:e.target.checked }))} style={{ accentColor:P.roxo }}/>Meu banco não cobra IOF nesse CDB</label>
+      <Btn primary onClick={() => onSalvar(f)}>Salvar</Btn>
+      {onCancelar && <Btn onClick={onCancelar}>Cancelar</Btn>}
+    </div>);
+}
+
 function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) {
   const oculto = useContext(OcultarCtx);
   const v = x => oculto ? TRACOS : brl(x);
   const vs = x => oculto ? TRACOS : `${x >= 0 ? "+" : "−"}${brl(Math.abs(x))}`;
-  const itens = Object.entries(invest).filter(([id, x]) => id !== "_meta" && !x.apagado && x.kind !== "mov" && x.kind !== "plano" && x.kind !== "prov").map(([id, x]) => ({ id, ...x }))
+  const itens = Object.entries(invest).filter(([id, x]) => id !== "_meta" && !x.apagado && x.kind !== "mov" && x.kind !== "plano" && x.kind !== "prov" && x.kind !== "giro" && x.kind !== "giro_cfg").map(([id, x]) => ({ id, ...x }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
   const movs = expandirTransf(Object.entries(invest).filter(([, x]) => x.kind === "mov" && !x.apagado).map(([id, x]) => ({ id, ...x })))
     .sort((a, b) => b.data.localeCompare(a.data));
@@ -1590,7 +1759,9 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
   const tickers = [...new Set(itens.filter(i => i.tipo === "acao" && i.ticker).map(i => i.ticker))].sort();
   const hoje = hojeStr(), mesAtual = hoje.slice(0, 7);
   const primeiro = itens.reduce((a, i) => !a || (i.dataBase && i.dataBase < a) ? i.dataBase : a, null) || hoje;
-  const desde = somaDias(primeiro < somaDias(hoje, -400) ? somaDias(hoje, -400) : primeiro, -10);
+  const giroDesde = Object.values(invest).filter(x => x.kind === "giro" && !x.apagado && x.data).map(x => x.data).sort()[0];
+  const desde0 = giroDesde && giroDesde < primeiro ? giroDesde : primeiro;
+  const desde = somaDias(desde0 < somaDias(hoje, -400) ? somaDias(hoje, -400) : desde0, -10);
   const merc = useMercado(tickers, desde);
   const [vista, setVista] = useState("cartoes");
   const [porBanco, setPorBanco] = useState(false);
@@ -1659,6 +1830,7 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
   const caixaK = { background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, padding:"12px 14px" };
   const rotK = { fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" };
 
+  if (aba === "giro") return <Giro invest={invest} onSalvar={onSalvar} onApagar={onApagar} setMsg={setMsg} merc={merc} v={v} vs={vs} hoje={hoje}/>;
   if (!itens.length) return (
     <div style={{ ...caixaBloco, padding:"34px 20px", textAlign:"center" }}>
       <div style={{ fontSize:34 }}>💰</div>
@@ -3645,7 +3817,7 @@ function FinanceiroApp({ senha, sair }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const mes = aba === "geral" ? null : mesKey(ano, aba);
+  const mes = aba === "geral" || aba === "giro" ? null : mesKey(ano, aba);
   const rowsEsp = useMemo(() => rows.filter(r => ESPACOS[espaco].secoes.includes(r.secao)), [rows, espaco]);
   const doMes = useMemo(() => rowsEsp.filter(r => r.mes === mes), [rowsEsp, mes]);
   // Em Parcelas e Extras e em todas as tabelas do Pessoal, as linhas com parcela no Info (ex.: 3/10) ficam sempre no topo
@@ -3675,7 +3847,7 @@ function FinanceiroApp({ senha, sair }) {
 
   // ── análises: mês anterior, últimos 6 meses, avisos ──
   const analise = useMemo(() => {
-    if (aba === "geral") return null;
+    if (aba === "geral" || aba === "giro") return null;
     const deslocar = n => { const d = new Date(ano, aba + n, 1); return { ano:d.getFullYear(), m:d.getMonth(), key:mesKey(d.getFullYear(), d.getMonth()) }; };
     const ant = deslocar(-1), prox = deslocar(1);
     const totais = key => {
@@ -3948,7 +4120,7 @@ function FinanceiroApp({ senha, sair }) {
     fr.readAsText(file);
   }
 
-  const titulo = aba === "geral" ? `Geral ${ano}` : `${MESES[aba]} ${ano}`;
+  const titulo = aba === "geral" || aba === "giro" ? `Geral ${ano}` : `${MESES[aba]} ${ano}`;
   // bolinha no mês: vermelha = conta atrasada; verde = tudo pago
   const pontoMes = MESES.map((_, i) => {
     const m = mesKey(ano, i), hj = hojeISO(), gs = rowsEsp.filter(r => r.mes === m && r.secao !== "receita" && r.valor > 0);
@@ -3983,13 +4155,14 @@ function FinanceiroApp({ senha, sair }) {
           <span style={{ fontWeight:700, fontSize:14, color:P.tinta, marginLeft:6 }}>Financeiro</span></div>
         {[["empresa", "empresa", "Empresa"], ["pessoal", "casa", "Pessoal"], ["invest", "invest", "Investimentos"]].map(([k, ic, t]) => {
           const on = k === "invest" ? investir : !investir && espaco === k;
-          return <button key={k} className={"fin-si" + (on ? " on" : "")} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); } setSel(new Set()); }}>
+          return <button key={k} className={"fin-si" + (on ? " on" : "")} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" ? "geral" : a); } setSel(new Set()); }}>
             <Ic n={ic} s={16}/>{t}</button>; })}
         <div style={{ display:"flex", alignItems:"center", gap:4, margin:"18px 10px 6px", fontSize:11, fontWeight:800, letterSpacing:".1em", color:P.suave }}>
           <button onClick={() => setAno(a => a - 1)} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave, fontSize:14, padding:"0 4px" }}>‹</button>
           <span style={{ color:P.roxo2 }}>{ano}</span>
           <button onClick={() => setAno(a => a + 1)} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave, fontSize:14, padding:"0 4px" }}>›</button></div>
         <button className={"fin-si" + (aba === "geral" ? " on" : "")} onClick={() => setAba("geral")}><Ic n="grafico" s={15}/>Geral</button>
+        {investir && <button className={"fin-si" + (aba === "giro" ? " on" : "")} onClick={() => setAba("giro")}><span style={{ width:15, textAlign:"center" }}>💰</span>Giro</button>}
         {MESES.map((m, i) => (
           <button key={m} className={"fin-si sm" + (aba === i ? " on" : "")} onClick={() => setAba(i)}>{m}
             {!investir && pontoMes[i] && <i title={pontoMes[i] === "atraso" ? "Tem conta atrasada" : "Tudo pago"} style={{ width:7, height:7, borderRadius:"50%", marginLeft:"auto",
@@ -4005,7 +4178,7 @@ function FinanceiroApp({ senha, sair }) {
           <div className="fin-so-estreito" role="tablist" aria-label="Empresa ou pessoal" style={{ display:"inline-flex", background:P.lilasClaro, borderRadius:11, padding:3, gap:2 }}>
             {[["empresa", "empresa", "Empresa"], ["pessoal", "casa", "Pessoal"], ["invest", "invest", "Investimentos"]].map(([k, ic, t]) => {
               const on = k === "invest" ? investir : !investir && espaco === k;
-              return <button key={k} role="tab" aria-selected={on} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); } setSel(new Set()); }}
+              return <button key={k} role="tab" aria-selected={on} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" ? "geral" : a); } setSel(new Set()); }}
                 style={{ border:"none", cursor:"pointer", fontFamily:FONT, fontSize:12.5, padding:"6px 12px", borderRadius:8, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:6,
                   background: on ? P.papel : "transparent", color: on ? P.roxo2 : P.suave, fontWeight: on ? 800 : 600, boxShadow: on ? "0 1px 3px rgba(0,0,0,.12)" : "none" }}>
                 <Ic n={ic} s={14}/><span className="fin-nome">{t}</span></button>; })}
@@ -4016,8 +4189,8 @@ function FinanceiroApp({ senha, sair }) {
             <button onClick={() => setAno(a => a + 1)} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave, fontSize:14, padding:4 }}>›</button>
           </div>
           <div className="fin-so-largo" style={{ display:"flex", alignItems:"baseline", gap:8 }}>
-            <b style={{ fontSize:16 }}>{investir ? (aba === "geral" ? "Investimentos" : `${MESES[aba]} ${ano}`) : titulo}</b>
-            <span style={{ fontSize:13, color:P.suave, fontWeight:600 }}>{investir ? (aba === "geral" ? new Date().toLocaleDateString("pt-BR", { day:"2-digit", month:"long" }) : "Investimentos") : pessoal ? "Pessoal" : "Empresa"}</span>
+            <b style={{ fontSize:16 }}>{investir ? (aba === "geral" ? "Investimentos" : aba === "giro" ? "Dinheiro de giro" : `${MESES[aba]} ${ano}`) : titulo}</b>
+            <span style={{ fontSize:13, color:P.suave, fontWeight:600 }}>{investir ? (aba === "geral" || aba === "giro" ? new Date().toLocaleDateString("pt-BR", { day:"2-digit", month:"long" }) : "Investimentos") : pessoal ? "Pessoal" : "Empresa"}</span>
           </div>
           <div style={{ marginLeft:"auto" }}/>
           {!investir && <button onClick={() => fileRef.current?.click()} disabled={reading} style={{ display:"inline-flex", alignItems:"center", gap:7, border:"none", background:P.roxo2, color:"#fff",
@@ -4044,6 +4217,7 @@ function FinanceiroApp({ senha, sair }) {
         {/* abas dos meses (iPad e celular) */}
         <div className="fin-tabs fin-so-estreito" style={{ display:"flex", overflowX:"auto", padding:"0 8px", maxWidth:"100%", borderTop:`1px solid ${P.linha}` }}>
           <button onClick={() => setAba("geral")} style={tab(aba === "geral")}>Geral</button>
+          {investir && <button onClick={() => setAba("giro")} style={tab(aba === "giro")}>💰 Giro</button>}
           {MESES.map((m, i) => <button key={m} onClick={() => setAba(i)} style={tab(aba === i)}>{m.slice(0, 3)}
             {!investir && pontoMes[i] && <i style={{ display:"inline-block", width:6, height:6, borderRadius:"50%", marginLeft:5, verticalAlign:"middle", background: pontoMes[i] === "atraso" ? P.vermelho : P.verde }}/>}</button>)}
         </div>
@@ -4052,8 +4226,8 @@ function FinanceiroApp({ senha, sair }) {
       <div style={{ padding:"18px 16px 60px", maxWidth:1380, margin:"0 auto" }}>
         {investir ? <>
           <div className="fin-so-estreito" style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginBottom:14 }}>
-            <div style={{ fontSize:22, fontWeight:900, letterSpacing:"-.01em" }}>Investimentos</div>
-            <div style={{ fontSize:16, fontWeight:700, color:P.verde }}>· {aba === "geral" ? new Date().toLocaleDateString("pt-BR", { day:"2-digit", month:"long" }) : `${MESES[aba]} ${ano}`}</div>
+            <div style={{ fontSize:22, fontWeight:900, letterSpacing:"-.01em" }}>{aba === "giro" ? "Dinheiro de giro" : "Investimentos"}</div>
+            <div style={{ fontSize:16, fontWeight:700, color:P.verde }}>· {aba === "geral" || aba === "giro" ? new Date().toLocaleDateString("pt-BR", { day:"2-digit", month:"long" }) : `${MESES[aba]} ${ano}`}</div>
           </div>
           {msg && <div style={{ background:"#EEF8F0", border:"1px solid #CDEBD3", color:P.verde, borderRadius:12, padding:"10px 14px", fontSize:12.5, marginBottom:12,
             display:"flex", gap:10 }}><span style={{ flex:1 }}>{msg}</span><button onClick={() => setMsg("")} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave }}>✕</button></div>}
