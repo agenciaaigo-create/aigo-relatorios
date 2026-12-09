@@ -17,9 +17,9 @@ const PALETTE = [
 const EMPTY = {
   mesAno:"", seguidores:"", seguidoresNovos:"", unfollow:"",
   visualizacoes:"", alcance:"", visitas:"", links:"",
-  reels:"", carrosseis:"", likes:"", comentarios:"", salvamentos:"", compartilhamentos:"",
+  reels:"", carrosseis:"", likes:"", comentarios:"", salvamentos:"", compartilhamentos:"", repost:"",
   topPost:"", topPostViews:"", topPostLikes:"",
-  stories:"", storiesViews:"", storiesDays:[], observacoes:"", posts:[]
+  stories:"", storiesViews:"", storiesRespostas:"", storiesDays:[], observacoes:"", posts:[]
 };
 
 const clr = i => PALETTE[i % PALETTE.length];
@@ -252,7 +252,9 @@ body{font-family:'Montserrat',sans-serif;background:${CREAM};color:${TEXT};width
   <div class="stitle">❤ Engajamento · ${d.reels||"—"} Reels · ${d.carrosseis||"—"} Carrosseis publicados</div>
   <div class="g2">
     <div class="card">
-      ${[["♡ Likes",d.likes],["💬 Comentários",d.comentarios],["🔖 Salvamentos",d.salvamentos],["↗ Compartilhamentos",d.compartilhamentos]].map(([l,v])=>`<div class="erow"><span class="elabel">${l}</span><span class="eval">${fmt(v)}</span></div>${bar(v)}`).join("")}
+      <div style="font-size:7.5px;font-weight:700;color:rgba(22,4,48,.28);letter-spacing:.1em;text-transform:uppercase;margin-bottom:7px">Feed</div>
+      ${[["♡ Likes",d.likes],["💬 Comentários",d.comentarios],["🔖 Salvamentos",d.salvamentos],["↗ Compartilhamentos",d.compartilhamentos],["🔁 Repost",d.repost]].filter(([,v])=>v).map(([l,v])=>`<div class="erow"><span class="elabel">${l}</span><span class="eval">${fmt(v)}</span></div>${bar(v)}`).join("")}
+      ${d.storiesRespostas?`<div style="height:1px;background:rgba(74,27,212,.07);margin:6px 0 10px"></div><div style="font-size:7.5px;font-weight:700;color:rgba(22,4,48,.28);letter-spacing:.1em;text-transform:uppercase;margin-bottom:7px">Stories</div><div class="erow"><span class="elabel">↩ Respostas</span><span class="eval">${fmt(d.storiesRespostas)}</span></div>${bar(d.storiesRespostas)}`:""}
     </div>
     <div>
       <div class="tp-box">
@@ -346,7 +348,7 @@ export default function App() {
             content:[
               ...imgs,
               {type:"text",text:`Analise estes prints de insights do Instagram e retorne APENAS um JSON válido sem markdown com estes campos (string vazia se não encontrar). "reels" deve ser a QUANTIDADE (número inteiro) de Reels publicados no mês, não porcentagem. "carrosseis" deve ser a QUANTIDADE de posts do tipo carrossel publicados. "storiesDays" deve ser um array com os NÚMEROS DOS DIAS do mês em que houve stories publicados — extraia do print de calendário de stories (os dias que aparecem com foto/círculo destacado). Exemplo: [3,9,10,17,18,20,24,25,30]:
-{"mesAno":"","seguidores":"","seguidoresNovos":"","unfollow":"","visualizacoes":"","alcance":"","visitas":"","links":"","reels":"","carrosseis":"","likes":"","comentarios":"","salvamentos":"","compartilhamentos":"","topPost":"","topPostViews":"","topPostLikes":"","stories":"","storiesViews":"","storiesDays":[]}`}
+{"mesAno":"","seguidores":"","seguidoresNovos":"","unfollow":"","visualizacoes":"","alcance":"","visitas":"","links":"","reels":"","carrosseis":"","likes":"","comentarios":"","salvamentos":"","compartilhamentos":"","repost":"","topPost":"","topPostViews":"","topPostLikes":"","stories":"","storiesViews":"","storiesRespostas":"","storiesDays":[]}`}
             ]
           }]
         })
@@ -584,6 +586,7 @@ export default function App() {
           <Field label="Comentários" value={form.comentarios} onChange={v=>setF("comentarios",v)} placeholder="178"/>
           <Field label="Salvamentos" value={form.salvamentos} onChange={v=>setF("salvamentos",v)} placeholder="2.797"/>
           <Field label="Compartilhamentos" value={form.compartilhamentos} onChange={v=>setF("compartilhamentos",v)} placeholder="2.835"/>
+          <Field label="Repost (feed)" value={form.repost} onChange={v=>setF("repost",v)} placeholder="94"/>
           <Field label="Toques em Links" value={form.links} onChange={v=>setF("links",v)} placeholder="56"/>
           <div style={{gridColumn:"span 3",paddingTop:8,borderTop:"1px solid rgba(255,255,255,.06)",fontSize:10,fontWeight:700,color:"rgba(255,255,255,.28)",textTransform:"uppercase",letterSpacing:".1em"}}>⭐ Top Post</div>
           <Field label="Título / Descrição" value={form.topPost} onChange={v=>setF("topPost",v)} placeholder="Nome do post com melhor performance..." span3/>
@@ -593,6 +596,7 @@ export default function App() {
           <div style={{gridColumn:"span 3",paddingTop:8,borderTop:"1px solid rgba(255,255,255,.06)",fontSize:10,fontWeight:700,color:"rgba(255,255,255,.28)",textTransform:"uppercase",letterSpacing:".1em"}}>📲 Stories (opcional)</div>
           <Field label="Publicações de Stories" value={form.stories} onChange={v=>setF("stories",v)} placeholder="14"/>
           <Field label="Visualizações Stories" value={form.storiesViews} onChange={v=>setF("storiesViews",v)} placeholder="2.248"/>
+          <Field label="Respostas nos Stories" value={form.storiesRespostas} onChange={v=>setF("storiesRespostas",v)} placeholder="187"/>
           <div style={{display:"flex",flexDirection:"column",gap:5}}>
             <label style={{fontSize:10,fontWeight:600,color:"rgba(255,255,255,.32)",textTransform:"uppercase",letterSpacing:".07em",fontFamily:"'Montserrat',sans-serif"}}>Dias com Stories</label>
             <input
