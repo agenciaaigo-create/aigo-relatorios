@@ -179,7 +179,8 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: "claude-haiku-5-5",
-        max_tokens: 16000,
+        max_tokens: 32000,
+        thinking: { type: "disabled" },   // só extrair dados: sem "pensar", sobra todo o espaço para os lançamentos e fica mais rápido
         output_config: { format: { type: "json_schema", schema: SCHEMA } },
         messages: [{ role: "user", content }],
       }),
@@ -198,10 +199,17 @@ export default async function handler(req, res) {
     if (json.stop_reason === "refusal") {
       return res.status(502).json({ error: "A IA não conseguiu ler esses arquivos. Tente de novo ou com outro print/PDF." });
     }
-    if (json.stop_reason === "max_tokens") {
-      return res.status(502).json({ error: "Tinha lançamentos demais para ler de uma vez. Envie menos páginas/prints por vez (ex.: um PDF por vez)." });
-    }
     const raw = (json.content || []).map(b => b.text || "").join("");
+    if (json.stop_reason === "max_tokens") {
+      // cortou no meio: aproveita os lançamentos que vieram completos
+      const corte = raw.lastIndexOf("}");
+      let parte = [];
+      for (let i = corte; i > 0; i = raw.lastIndexOf("}", i - 1)) {
+        try { parte = JSON.parse(raw.slice(raw.indexOf("{"), i + 1) + "]}").lancamentos || []; break; } catch {}
+      }
+      if (!parte.length) return res.status(502).json({ error: "Tinha lançamentos demais para ler de uma vez. Envie menos páginas/prints por vez." });
+      return res.status(200).json({ lancamentos: parte, parcial: true });
+    }
     const match = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
     const clean = (match ? match[1] : raw).trim();
     const start = clean.indexOf("{");
