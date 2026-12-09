@@ -19,7 +19,7 @@ const EMPTY = {
   visualizacoes:"", alcance:"", visitas:"", links:"",
   reels:"", carrosseis:"", likes:"", comentarios:"", salvamentos:"", compartilhamentos:"",
   topPost:"", topPostViews:"", topPostLikes:"",
-  stories:"", storiesViews:"", observacoes:"", posts:[]
+  stories:"", storiesViews:"", storiesDays:[], observacoes:"", posts:[]
 };
 
 const clr = i => PALETTE[i % PALETTE.length];
@@ -162,6 +162,27 @@ function buildPDF(clientName, clientIdx, d) {
 
   }
 
+  // Mini-calendário de stories
+  const storiesDaysSet = new Set((d.storiesDays||[]).map(n=>parseInt(n)).filter(n=>n>0));
+  let storiesCalHtml = "";
+  if (mesNum && ano && storiesDaysSet.size > 0) {
+    const sfirstDay = new Date(ano, mesNum-1, 1).getDay();
+    const sdaysInMonth = new Date(ano, mesNum, 0).getDate();
+    const sCells = [];
+    for (let i=0; i<sfirstDay; i++) sCells.push(null);
+    for (let dd=1; dd<=sdaysInMonth; dd++) sCells.push(dd);
+    while (sCells.length%7!==0) sCells.push(null);
+    const sRows = [];
+    for (let i=0; i<sCells.length; i+=7) sRows.push(sCells.slice(i,i+7));
+    storiesCalHtml = `<table style="width:100%;border-collapse:collapse;margin-top:4px">
+      <thead><tr>${["D","S","T","Q","Q","S","S"].map(dd=>`<th style="font-size:7px;font-weight:700;color:rgba(22,4,48,.3);text-align:center;padding:1px 0">${dd}</th>`).join("")}</tr></thead>
+      <tbody>${sRows.map(row=>`<tr>${row.map(day=>{
+        const has=day&&storiesDaysSet.has(day);
+        return `<td style="text-align:center;padding:1px 0">${day?`<div style="width:19px;height:19px;border-radius:50%;margin:0 auto;background:${has?PURPLE:"transparent"};display:flex;align-items:center;justify-content:center"><span style="font-size:7.5px;font-weight:${has?700:400};color:${has?"#fff":"rgba(22,4,48,.28)"}">${day}</span></div>`:""}</td>`;
+      }).join("")}</tr>`).join("")}</tbody>
+    </table>`;
+  }
+
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
 <style>
@@ -243,7 +264,7 @@ body{font-family:'Montserrat',sans-serif;background:${CREAM};color:${TEXT};width
           <div class="tps"><span class="tpv">${fmt(d.links)}</span><span class="tpl">toques link</span></div>
         </div>
       </div>
-      ${d.stories?`<div class="card" style="margin-top:10px"><div class="cl">📲 Stories · ${fmt(d.storiesViews)} visualizações</div><div class="cv-sm" style="margin-top:5px">${d.stories} publicações</div></div>`:""}
+      ${d.stories?`<div class="card" style="margin-top:10px"><div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:0 0 auto"><div class="cl">📲 Stories</div><div class="cv-sm" style="margin-top:6px">${d.stories} <span style="font-size:12px;font-weight:500;color:rgba(22,4,48,.4)">publicações</span></div><div style="font-size:11px;font-weight:600;color:rgba(22,4,48,.45);margin-top:5px">${fmt(d.storiesViews)} <span style="font-size:9px;font-weight:500">visualizações</span></div></div>${storiesCalHtml?`<div style="flex:1;border-left:1px solid rgba(74,27,212,.1);padding-left:12px;min-width:0">${storiesCalHtml}</div>`:""}</div></div>`:""}
     </div>
   </div>
   ${d.observacoes?`<div class="stitle">📝 Observações</div><div class="obs">${d.observacoes}</div>`:""}
@@ -324,8 +345,8 @@ export default function App() {
             role:"user",
             content:[
               ...imgs,
-              {type:"text",text:`Analise estes prints de insights do Instagram e retorne APENAS um JSON válido sem markdown com estes campos (string vazia se não encontrar). "reels" deve ser a QUANTIDADE (número inteiro) de Reels publicados no mês, não porcentagem. "carrosseis" deve ser a QUANTIDADE de posts do tipo carrossel publicados no mês:
-{"mesAno":"","seguidores":"","seguidoresNovos":"","unfollow":"","visualizacoes":"","alcance":"","visitas":"","links":"","reels":"","carrosseis":"","likes":"","comentarios":"","salvamentos":"","compartilhamentos":"","topPost":"","topPostViews":"","topPostLikes":"","stories":"","storiesViews":""}`}
+              {type:"text",text:`Analise estes prints de insights do Instagram e retorne APENAS um JSON válido sem markdown com estes campos (string vazia se não encontrar). "reels" deve ser a QUANTIDADE (número inteiro) de Reels publicados no mês, não porcentagem. "carrosseis" deve ser a QUANTIDADE de posts do tipo carrossel publicados. "storiesDays" deve ser um array com os NÚMEROS DOS DIAS do mês em que houve stories publicados — extraia do print de calendário de stories (os dias que aparecem com foto/círculo destacado). Exemplo: [3,9,10,17,18,20,24,25,30]:
+{"mesAno":"","seguidores":"","seguidoresNovos":"","unfollow":"","visualizacoes":"","alcance":"","visitas":"","links":"","reels":"","carrosseis":"","likes":"","comentarios":"","salvamentos":"","compartilhamentos":"","topPost":"","topPostViews":"","topPostLikes":"","stories":"","storiesViews":"","storiesDays":[]}`}
             ]
           }]
         })
@@ -572,7 +593,17 @@ export default function App() {
           <div style={{gridColumn:"span 3",paddingTop:8,borderTop:"1px solid rgba(255,255,255,.06)",fontSize:10,fontWeight:700,color:"rgba(255,255,255,.28)",textTransform:"uppercase",letterSpacing:".1em"}}>📲 Stories (opcional)</div>
           <Field label="Publicações de Stories" value={form.stories} onChange={v=>setF("stories",v)} placeholder="14"/>
           <Field label="Visualizações Stories" value={form.storiesViews} onChange={v=>setF("storiesViews",v)} placeholder="2.248"/>
-          <div/>
+          <div style={{display:"flex",flexDirection:"column",gap:5}}>
+            <label style={{fontSize:10,fontWeight:600,color:"rgba(255,255,255,.32)",textTransform:"uppercase",letterSpacing:".07em",fontFamily:"'Montserrat',sans-serif"}}>Dias com Stories</label>
+            <input
+              value={(form.storiesDays||[]).join(", ")}
+              onChange={e=>setF("storiesDays",e.target.value.split(",").map(s=>parseInt(s.trim())).filter(n=>!isNaN(n)&&n>0))}
+              placeholder="3, 9, 10, 17, 18..."
+              style={{background:"rgba(255,255,255,.05)",border:"1px solid rgba(255,255,255,.1)",borderRadius:10,padding:"9px 13px",color:"#fff",fontFamily:"'Montserrat',sans-serif",fontSize:13,outline:"none",width:"100%"}}
+              onFocus={e=>e.target.style.borderColor="rgba(160,100,255,.6)"}
+              onBlur={e=>e.target.style.borderColor="rgba(255,255,255,.1)"}
+            />
+          </div>
           <div style={{gridColumn:"span 3",paddingTop:8,borderTop:"1px solid rgba(255,255,255,.06)"}}>
             <label style={{fontSize:10,fontWeight:700,color:"rgba(255,255,255,.28)",textTransform:"uppercase",letterSpacing:".1em",display:"block",marginBottom:10}}>📝 Observações (opcional)</label>
             <textarea value={form.observacoes} onChange={e=>setF("observacoes",e.target.value)}
