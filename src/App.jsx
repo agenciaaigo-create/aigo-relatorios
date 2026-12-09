@@ -3,8 +3,8 @@ import { useState, useRef, useEffect } from "react";
 const CLIENTS = [
   "Aline","Americana","AP Engenharia","Bioessência","Coperfarma",
   "Doma Cosméticos","Dra. Gisele","Fran Cendron","Ingalimp",
-  "Leda","Manu Arquitetura","Marcela - Lash e Brown","Mari Garcia","Murilo Bianco",
-  "Nathalia","Petshop","Suellem","Vikce","Wood",
+  "Leda","Manu Arquitetura","Marcela - Lash e Brown","Murilo Bianco",
+  "Petshop","Suellem","Vikce","Wood",
 ];
 
 const PALETTE = [
