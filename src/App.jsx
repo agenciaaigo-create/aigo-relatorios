@@ -285,8 +285,8 @@ export default function App() {
 
   async function handleImages(files) {
     if(!files.length) return;
-    if(files.length > 10) {
-      setReadMsg("⚠️ Envie no máximo 10 prints por vez.");
+    if(files.length > 15) {
+      setReadMsg("⚠️ Envie no máximo 15 prints por vez.");
       return;
     }
     setReading(true);
