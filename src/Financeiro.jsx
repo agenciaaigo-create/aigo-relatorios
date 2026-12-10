@@ -1577,121 +1577,166 @@ function useMercado(tickers, desde) {
 }
 
 // 💰 Dinheiro de giro: dinheiro do dia a dia que fica uns dias num CDB e já sai.
-// Cada "rodada" = colocou (data) → tirou (saiu). Rendimento pelo CDI × % do CDB; "no seu bolso" desconta IOF (< 30 dias) e IR.
+// Pode ter vários CDBs (kind "giro_cfg": banco, % do CDI, cobra IOF ou não). Cada "rodada" (kind "giro", inv = id do CDB) = colocou (data) → tirou (saiu).
+// Rendimento pelo CDI × % do CDB; "no seu bolso" desconta IOF (< 30 dias, se o banco cobra) e IR.
 const IOF_TAB = [96, 93, 90, 86, 83, 80, 76, 73, 70, 66, 63, 60, 56, 53, 50, 46, 43, 40, 36, 33, 30, 26, 23, 20, 16, 13, 10, 6, 3];
 const iofPct = dias => dias <= 0 ? 100 : dias >= 30 ? 0 : IOF_TAB[dias - 1];
 const diasEntre = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
-const GIRO_CFG = "_giro";
-const GIRO_ABA = "aigo-fin-giro-aba";
-function contaRodada(r, cdi, hoje) {
+const GIRO_CFG = "_giro";   // o primeiro CDB (criado antes de dar para ter vários)
+const CORES_GIRO = ["#1E7B34", "#4C27A0", "#E07020", "#0277BD", "#C2185B", "#6D4C41"];
+function contaRodada(r, cdb, cdi, hoje) {
+  const pct = cdb?.pct || r.pct || 100, tipo = cdb ? cdb.tipo : r.tipo;
   const fim = r.saiu || hoje, dias = diasEntre(r.data, fim);
-  const valEm = D => (r.valor || 0) * fatorCDI(cdi, r.pct || 100, r.data, D < r.data ? r.data : D > fim ? fim : D);
+  const valEm = D => (r.valor || 0) * fatorCDI(cdi, pct, r.data, D < r.data ? r.data : D > fim ? fim : D);
   const bruto = valEm(fim) - (r.valor || 0);
-  const iof = r.tipo === "isento" ? 0 : bruto * iofPct(dias) / 100;
+  const iof = tipo === "isento" ? 0 : bruto * iofPct(dias) / 100;
   const ir = (bruto - iof) * aliquotaIR(dias);
   const liq = bruto - iof - ir;
-  return { r, fim, dias, bruto, liq, prop: bruto > 0 ? liq / bruto : 0, valEm, aberta: !r.saiu };
+  return { r, pct, fim, dias, bruto, liq, prop: bruto > 0 ? liq / bruto : 0, valEm, aberta: !r.saiu };
 }
 function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
-  const cfg = invest[GIRO_CFG] && !invest[GIRO_CFG].apagado ? invest[GIRO_CFG] : null;
+  const cdbs = Object.entries(invest).filter(([, x]) => x.kind === "giro_cfg" && !x.apagado).map(([id, x]) => ({ id, ...x }))
+    .sort((a, b) => (a.ord || 0) - (b.ord || 0) || (a.id === GIRO_CFG ? -1 : b.id === GIRO_CFG ? 1 : (a.upd || 0) - (b.upd || 0)));
+  const cdbDe = r => cdbs.find(c => c.id === (r.inv || GIRO_CFG)) || null;
+  const corDe = id => CORES_GIRO[Math.max(0, cdbs.findIndex(c => c.id === id)) % CORES_GIRO.length];
+  const nomeCdb = c => c ? `${c.instituicao || "CDB"} · ${String(c.pct || 100).replace(".", ",")}%` : "CDB apagado";
   const rodadas = Object.entries(invest).filter(([, x]) => x.kind === "giro" && !x.apagado).map(([id, x]) => ({ id, ...x }))
     .sort((a, b) => b.data.localeCompare(a.data) || (b.upd || 0) - (a.upd || 0));
-  const [form, setForm] = useState(null);      // { modo:"por"|"tirar"|"editar"|"cfg", ... }
+  const [form, setForm] = useState(null);      // { modo:"por"|"tirar"|"editar"|"cdbs", ... }
   const [ajuda, setAjuda] = useState(false);
   const campo = { boxSizing:"border-box", border:`1px solid ${P.lilas}`, borderRadius:9, padding:"8px 10px", fontFamily:FONT, fontSize:14, color:P.tinta, background:P.papel };
+  const lab = { fontSize:12, fontWeight:700, color:P.suave };
   const rot = { fontSize:10, fontWeight:800, letterSpacing:".06em", color:"#4F7A5B", textTransform:"uppercase" };
   const mesAtual = hoje.slice(0, 7), anoAtual = hoje.slice(0, 4);
-  const contas = rodadas.map(r => contaRodada(r, merc.cdi, hoje));
+  const contas = rodadas.map(r => ({ ...contaRodada(r, cdbDe(r), merc.cdi, hoje), cdb: r.inv || GIRO_CFG }));
   const abertas = contas.filter(c => c.aberta);
-  const parado = abertas.reduce((t, c) => t + c.valEm(hoje), 0);
+  const parado = (lista = abertas) => lista.reduce((t, c) => t + c.valEm(hoje), 0);
   const desde = abertas.length ? abertas.map(c => c.r.data).sort()[0] : "";
-  const porDia = abertas.reduce((t, c) => t + c.valEm(hoje) * (merc.cdi.ultima || 0) / 100 * (c.r.pct || 100) / 100, 0);
-  // quanto rendeu num período [de, ate] (bruto e no bolso), somando todas as rodadas
-  const rendeuEntre = (de, ate) => contas.reduce((t, c) => { const b = c.valEm(ate) - c.valEm(de); return { b: t.b + b, l: t.l + b * c.prop }; }, { b:0, l:0 });
-  const mesR = rendeuEntre(fimDoMes(mesAnt(mesAtual)), hoje);
-  const anoR = rendeuEntre(`${+anoAtual - 1}-12-31`, hoje);
-  // mês a mês (só meses com rodada)
-  const mesesCom = [...new Set(contas.flatMap(c => { const out = []; for (let m = c.r.data.slice(0, 7); m <= c.fim.slice(0, 7); m = m.slice(5) === "12" ? `${+m.slice(0, 4) + 1}-01` : `${m.slice(0, 4)}-${pad(+m.slice(5) + 1)}`) out.push(m); return out; }))].sort().reverse().slice(0, 12);
+  const porDia = abertas.reduce((t, c) => t + c.valEm(hoje) * (merc.cdi.ultima || 0) / 100 * c.pct / 100, 0);
+  // quanto rendeu num período [de, ate] (bruto e no bolso), somando as rodadas
+  const rendeuEntre = (de, ate, lista = contas) => lista.reduce((t, c) => { const b = c.valEm(ate) - c.valEm(de); return { b: t.b + b, l: t.l + b * c.prop }; }, { b:0, l:0 });
+  const fimAnt = fimDoMes(mesAnt(mesAtual)), fimAnoAnt = `${+anoAtual - 1}-12-31`;
+  const mesR = rendeuEntre(fimAnt, hoje), anoR = rendeuEntre(fimAnoAnt, hoje);
+  const proxM = m => m.slice(5) === "12" ? `${+m.slice(0, 4) + 1}-01` : `${m.slice(0, 4)}-${pad(+m.slice(5) + 1)}`;
+  const mesesCom = [...new Set(contas.flatMap(c => { const out = []; for (let m = c.r.data.slice(0, 7); m <= c.fim.slice(0, 7); m = proxM(m)) out.push(m); return out; }))].sort().reverse().slice(0, 12);
   const porMes = mesesCom.map(m => ({ m, ...rendeuEntre(fimDoMes(mesAnt(m)), m === mesAtual ? hoje : fimDoMes(m)) }));
   const nomeMesG = m => `${MESES[+m.slice(5) - 1]}${m.slice(0, 4) !== anoAtual ? ` ${m.slice(0, 4)}` : ""}`;
+  const ultimoCdb = rodadas.find(r => cdbDe(r))?.inv || cdbs[0]?.id;
 
-  function salvarCfg(f) {
+  function salvarCdb(id, f) {
     const pct = parseValor(f.pctTxt);
-    if (!(pct > 0)) { setMsg("⚠️ Coloque quanto o CDB rende do CDI (ex.: 100)."); return; }
-    onSalvar(GIRO_CFG, { kind:"giro_cfg", instituicao: (f.instituicao || "").trim(), pct, tipo: f.isento ? "isento" : "iof" });
-    setForm(null); setMsg("✅ Pronto! Agora é só apertar \"+ Coloquei\" quando o dinheiro for para o CDB.");
+    if (!(pct > 0)) { setMsg("⚠️ Coloque quanto o CDB rende do CDI (ex.: 100)."); return false; }
+    const novo = !id;
+    onSalvar(id || uid(), { ...(id ? invest[id] : {}), kind:"giro_cfg", instituicao: (f.instituicao || "").trim(), pct, tipo: f.isento ? "isento" : "iof",
+      ord: id ? invest[id].ord || 0 : cdbs.length });
+    setMsg(novo ? `✅ CDB ${(f.instituicao || "").trim() || "novo"} adicionado. Agora é só apertar "+ Coloquei" e escolher ele.` : "✅ CDB atualizado. As contas das rodadas dele já usam o novo valor.");
+    return true;
+  }
+  function apagarCdb(c) {
+    const n = rodadas.filter(r => (r.inv || GIRO_CFG) === c.id).length;
+    if (!window.confirm(n ? `Apagar o CDB ${nomeCdb(c)}? As ${n} rodada${n > 1 ? "s" : ""} dele também serão apagadas.` : `Apagar o CDB ${nomeCdb(c)}?`)) return;
+    rodadas.filter(r => (r.inv || GIRO_CFG) === c.id).forEach(r => onApagar(r.id));
+    onApagar(c.id);
   }
   function colocar(f) {
     const valor = parseValor(f.valorTxt);
     if (!(valor > 0) || !f.data) { setMsg("⚠️ Coloque o valor e a data."); return; }
-    if (f.id) onSalvar(f.id, { ...invest[f.id], valor, data: f.data, saiu: f.saiu || "" });
-    else onSalvar(uid(), { kind:"giro", valor, data: f.data, saiu:"", pct: cfg.pct, tipo: cfg.tipo, instituicao: cfg.instituicao || "" });
-    setForm(null); setMsg(f.id ? "✅ Rodada atualizada." : `✅ ${brl(valor)} rendendo no CDB desde ${dataBR(f.data)}.`);
+    const c = cdbs.find(x => x.id === f.inv) || cdbs[0];
+    if (f.id) onSalvar(f.id, { ...invest[f.id], valor, data: f.data, saiu: f.saiu || "", inv: c.id });
+    else onSalvar(uid(), { kind:"giro", valor, data: f.data, saiu:"", inv: c.id, pct: c.pct, tipo: c.tipo, instituicao: c.instituicao || "" });
+    setForm(null); setMsg(f.id ? "✅ Rodada atualizada." : `✅ ${brl(valor)} rendendo no CDB ${c.instituicao || ""} desde ${dataBR(f.data)}.`);
   }
-  // tirar: fecha as rodadas abertas, começando pela mais antiga (a que já pagou menos IOF); se tirou só uma parte, divide a rodada
+  // tirar: fecha as rodadas abertas daquele CDB, começando pela mais antiga (a que já pagou menos IOF); se tirou só uma parte, divide a rodada
   function tirar(f) {
     let resta = parseValor(f.valorTxt);
     if (!(resta > 0) || !f.data) { setMsg("⚠️ Coloque o valor e a data."); return; }
     const total = resta;
-    const ordem = [...abertas].map(c => c.r).sort((a, b) => a.data.localeCompare(b.data));
+    const ordem = abertas.filter(c => c.cdb === f.inv).map(c => c.r).sort((a, b) => a.data.localeCompare(b.data));
     for (const r of ordem) {
       if (resta <= 0.004) break;
       if (r.data > f.data) continue;
       const raw = invest[r.id];
-      if (resta >= (r.valor || 0) - 0.004) { onSalvar(r.id, { ...raw, saiu: f.data }); resta -= r.valor || 0; }
-      else { onSalvar(uid(), { ...raw, valor: resta, saiu: f.data }); onSalvar(r.id, { ...raw, valor: (r.valor || 0) - resta }); resta = 0; }
+      if (resta >= (r.valor || 0) - 0.004) { onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, saiu: f.data }); resta -= r.valor || 0; }
+      else { onSalvar(uid(), { ...raw, inv: r.inv || GIRO_CFG, valor: resta, saiu: f.data }); onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, valor: (r.valor || 0) - resta }); resta = 0; }
     }
     setForm(null);
-    setMsg(resta > 0.004 ? `⚠️ Tirei ${brl(total - resta)}: era tudo o que estava rendendo antes de ${dataBR(f.data)}.` : `✅ Saída de ${brl(total)} em ${dataBR(f.data)} registrada.`);
+    setMsg(resta > 0.004 ? `⚠️ Tirei ${brl(total - resta)}: era tudo o que estava rendendo nesse CDB antes de ${dataBR(f.data)}.` : `✅ Saída de ${brl(total)} em ${dataBR(f.data)} registrada.`);
   }
+  const abertoNo = id => abertas.filter(c => c.cdb === id).reduce((t, c) => t + (c.r.valor || 0), 0);
 
-  const formCfg = inicial => <GiroCfg inicial={inicial} onSalvar={salvarCfg} onCancelar={cfg ? () => setForm(null) : null} campo={campo}/>;
-
-  if (!cfg) return (
+  if (!cdbs.length) return (
     <div style={{ ...caixaBloco, padding:"26px 22px" }}>
       <div style={{ fontSize:30 }}>💰</div>
       <b style={{ fontSize:17, color:P.roxo }}>Dinheiro de giro no CDB</b>
       <p style={{ fontSize:13, color:P.suave, maxWidth:620, margin:"6px 0 16px", lineHeight:1.6 }}>
         Para o dinheiro que fica uns dias parado num CDB antes de você usar. Cada vez que colocar e tirar, o site mostra quanto rendeu nesses dias,
-        quanto rende por dia, e o total do mês e do ano. Separado dos seus investimentos.</p>
-      {formCfg({ pctTxt:"100", isento:false })}
+        quanto rende por dia, e o total do mês e do ano. Separado dos seus investimentos. Pode cadastrar um CDB de cada banco.</p>
+      <GiroCfg inicial={{ pctTxt:"100", isento:false }} onSalvar={f => salvarCdb(GIRO_CFG, f)} campo={campo}/>
     </div>);
 
   const th = { background:P.lilas, padding:"7px 12px", fontSize:11, textAlign:"left", fontWeight:800, whiteSpace:"nowrap" };
   const td = { padding:"8px 12px", borderTop:`1px solid ${P.linha}`, fontSize:12.5, fontWeight:600, whiteSpace:"nowrap" };
   const r_ = { textAlign:"right" };
   const verde = x => ({ color: x >= 0 ? P.verde : P.vermelho, fontWeight:800 });
+  const bolinha = id => <i style={{ display:"inline-block", width:9, height:9, borderRadius:"50%", background:corDe(id), marginRight:6, flexShrink:0 }}/>;
+  const varios = cdbs.length > 1;
+  const enviar = () => form.modo === "tirar" ? tirar(form) : colocar(form);
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-      <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px",
-        display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
-        <div style={{ fontSize:30 }}>💰</div>
-        <div><div style={rot}>Parado agora</div><div style={{ fontSize:18, fontWeight:900, color:P.tinta }}>{v(parado)}</div>
-          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>{desde ? `desde ${dataBR(desde).slice(0, 5)} · há ${diasEntre(desde, hoje)} dia${diasEntre(desde, hoje) !== 1 ? "s" : ""}` : "nada no CDB agora"}</div></div>
-        <div><div style={rot}>Rendendo por dia</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{porDia ? `≈ ${v(porDia)}` : "—"}</div>
-          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>bruto, em dia útil</div></div>
-        <div><div style={rot}>Rendeu em {MESES[+mesAtual.slice(5) - 1].toLowerCase()}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(mesR.l)}</div>
-          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(mesR.b)}</div></div>
-        <div><div style={rot}>Rendeu em {anoAtual}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(anoR.l)}</div>
-          <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(anoR.b)}</div></div>
-        <div style={{ marginLeft:"auto", display:"flex", gap:8, flexWrap:"wrap" }}>
-          <Btn primary onClick={() => setForm({ modo:"por", data:hoje, valorTxt:"" })}>+ Coloquei</Btn>
-          <Btn onClick={() => setForm({ modo:"tirar", data:hoje, valorTxt: parado ? num(abertas.reduce((t, c) => t + (c.r.valor || 0), 0)) : "" })} disabled={!abertas.length}>− Tirei</Btn>
-          <Btn onClick={() => setForm({ modo:"cfg", instituicao: cfg.instituicao || "", pctTxt: String(cfg.pct || 100).replace(".", ","), isento: cfg.tipo === "isento" })} style={{ padding:"9px 11px" }}>⚙</Btn>
+      <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
+          <div style={{ fontSize:30 }}>💰</div>
+          <div><div style={rot}>Parado agora</div><div style={{ fontSize:18, fontWeight:900, color:P.tinta }}>{v(parado())}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>{desde ? `desde ${dataBR(desde).slice(0, 5)} · há ${diasEntre(desde, hoje)} dia${diasEntre(desde, hoje) !== 1 ? "s" : ""}` : "nada no CDB agora"}</div></div>
+          <div><div style={rot}>Rendendo por dia</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{porDia ? `≈ ${v(porDia)}` : "—"}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>bruto, em dia útil</div></div>
+          <div><div style={rot}>Rendeu em {MESES[+mesAtual.slice(5) - 1].toLowerCase()}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(mesR.l)}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(mesR.b)}</div></div>
+          <div><div style={rot}>Rendeu em {anoAtual}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(anoR.l)}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(anoR.b)}</div></div>
+          <div style={{ marginLeft:"auto", display:"flex", gap:8, flexWrap:"wrap" }}>
+            <Btn primary onClick={() => setForm({ modo:"por", data:hoje, valorTxt:"", inv: ultimoCdb })}>+ Coloquei</Btn>
+            <Btn onClick={() => { const inv = cdbs.find(c => abertoNo(c.id) > 0)?.id || cdbs[0].id; setForm({ modo:"tirar", data:hoje, inv, valorTxt: num(abertoNo(inv)) }); }} disabled={!abertas.length}>− Tirei</Btn>
+            <Btn onClick={() => setForm(f => f?.modo === "cdbs" ? null : { modo:"cdbs" })} style={{ padding:"9px 12px" }}>⚙ Bancos</Btn>
+          </div>
         </div>
+        {varios && <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:12 }}>
+          {cdbs.map(c => { const ab = abertas.filter(x => x.cdb === c.id), m = rendeuEntre(fimAnt, hoje, contas.filter(x => x.cdb === c.id));
+            return <div key={c.id} style={{ display:"flex", alignItems:"center", background:"rgba(255,255,255,.75)", border:"1px solid #CFE8D7", borderRadius:10, padding:"6px 11px", fontSize:12, fontWeight:600, color:P.tinta }}>
+              {bolinha(c.id)}<b>{c.instituicao || "CDB"}</b><span style={{ color:P.suave, margin:"0 8px" }}>{String(c.pct || 100).replace(".", ",")}% CDI</span>
+              {v(parado(ab))} parado<span style={{ color:P.verde, fontWeight:800, marginLeft:8 }}>{vs(m.l)} no mês</span></div>; })}
+        </div>}
       </div>
 
       {form && (
         <div style={{ ...caixaBloco, padding:"14px 16px", overflow:"visible" }}>
           <b style={{ fontSize:13.5, color:P.roxo, display:"block", marginBottom:10 }}>
-            {form.modo === "cfg" ? "⚙ Seu CDB de giro" : form.modo === "tirar" ? "− Quanto você tirou do CDB?" : form.id ? "✎ Editar rodada" : "+ Quanto você colocou no CDB?"}</b>
-          {form.modo === "cfg" ? formCfg(form) : (
+            {form.modo === "cdbs" ? "⚙ Seus CDBs de giro" : form.modo === "tirar" ? "− Quanto você tirou do CDB?" : form.id ? "✎ Editar rodada" : "+ Quanto você colocou no CDB?"}</b>
+          {form.modo === "cdbs" ? (
+            <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+              {cdbs.map(c => <div key={c.id} style={{ display:"flex", gap:10, alignItems:"center" }}>
+                {bolinha(c.id)}
+                <GiroCfg key={c.id + (c.upd || 0)} inicial={{ instituicao:c.instituicao || "", pctTxt:String(c.pct || 100).replace(".", ","), isento:c.tipo === "isento" }}
+                  onSalvar={f => salvarCdb(c.id, f)} campo={campo} botao="Salvar" extra={<button title="Apagar este CDB" onClick={() => apagarCdb(c)}
+                    style={{ border:"none", background:"none", cursor:"pointer", color:P.vermelho, fontSize:14, paddingBottom:8 }}>✕</button>}/></div>)}
+              {form.novo ? <div style={{ display:"flex", gap:10, alignItems:"center", borderTop:`1px dashed ${P.linha}`, paddingTop:12 }}>
+                <span style={{ fontSize:16 }}>➕</span>
+                <GiroCfg inicial={{ pctTxt:"100", isento:false }} onSalvar={f => { if (salvarCdb(null, f)) setForm({ modo:"cdbs" }); }} onCancelar={() => setForm({ modo:"cdbs" })} campo={campo} botao="Adicionar"/></div>
+                : <div><Btn onClick={() => setForm({ modo:"cdbs", novo:true })}>+ Adicionar outro CDB</Btn></div>}
+              <div><Btn onClick={() => setForm(null)}>Fechar</Btn></div>
+            </div>
+          ) : (
             <div style={{ display:"flex", gap:10, flexWrap:"wrap", alignItems:"flex-end" }}>
-              <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>Valor (R$)<br/><input autoFocus style={{ ...campo, width:150 }} inputMode="decimal" value={form.valorTxt}
-                onChange={e => setForm(f => ({ ...f, valorTxt:e.target.value }))} onKeyDown={e => e.key === "Enter" && (form.modo === "tirar" ? tirar(form) : colocar(form))}/></label>
-              <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>{form.modo === "tirar" ? "Tirou em" : "Colocou em"}<br/><input type="date" style={campo} value={form.data} onChange={e => setForm(f => ({ ...f, data:e.target.value }))}/></label>
-              {form.id && <label style={{ fontSize:12, fontWeight:700, color:P.suave }}>Tirou em (vazio = ainda rendendo)<br/><input type="date" style={campo} value={form.saiu || ""} onChange={e => setForm(f => ({ ...f, saiu:e.target.value }))}/></label>}
-              <Btn primary onClick={() => form.modo === "tirar" ? tirar(form) : colocar(form)}>Salvar</Btn>
+              <label style={lab}>Em qual CDB<br/><select style={{ ...campo, minWidth:190 }} value={form.inv || ""}
+                onChange={e => { const inv = e.target.value; if (inv === "+") return setForm({ modo:"cdbs", novo:true });
+                  setForm(f => ({ ...f, inv, ...(f.modo === "tirar" ? { valorTxt: num(abertoNo(inv)) } : {}) })); }}>
+                {cdbs.map(c => <option key={c.id} value={c.id}>{nomeCdb(c)} do CDI{form.modo === "tirar" ? ` (${brl(abertoNo(c.id))})` : ""}</option>)}
+                {form.modo === "por" && <option value="+">+ Outro banco…</option>}</select></label>
+              <label style={lab}>Valor (R$)<br/><input autoFocus style={{ ...campo, width:150 }} inputMode="decimal" value={form.valorTxt}
+                onChange={e => setForm(f => ({ ...f, valorTxt:e.target.value }))} onKeyDown={e => e.key === "Enter" && enviar()}/></label>
+              <label style={lab}>{form.modo === "tirar" ? "Tirou em" : "Colocou em"}<br/><input type="date" style={campo} value={form.data} onChange={e => setForm(f => ({ ...f, data:e.target.value }))}/></label>
+              {form.id && <label style={lab}>Tirou em (vazio = ainda rendendo)<br/><input type="date" style={campo} value={form.saiu || ""} onChange={e => setForm(f => ({ ...f, saiu:e.target.value }))}/></label>}
+              <Btn primary onClick={enviar}>Salvar</Btn>
               <Btn onClick={() => setForm(null)}>Cancelar</Btn>
               {form.modo === "tirar" && <span style={{ fontSize:11.5, color:P.suave, flexBasis:"100%" }}>Se tirou só uma parte, coloque só essa parte: o resto continua rendendo.</span>}
             </div>)}
@@ -1700,23 +1745,24 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       <div className="fin-giro-grid" style={{ display:"grid", gridTemplateColumns:"minmax(0,2.2fr) minmax(0,1fr)", gap:14, alignItems:"start" }}>
         <div style={caixaBloco}>
           <div style={{ padding:"11px 14px", display:"flex", gap:10, alignItems:"baseline", borderBottom:`1px solid ${P.linha}` }}>
-            <b style={{ fontSize:14 }}>Rodadas</b><span style={{ fontSize:11.5, color:P.suave }}>quanto cada vez rendeu{cfg.instituicao ? ` · CDB ${cfg.instituicao}` : ""} · {String(cfg.pct).replace(".", ",")}% do CDI</span></div>
+            <b style={{ fontSize:14 }}>Rodadas</b><span style={{ fontSize:11.5, color:P.suave }}>quanto cada vez rendeu{!varios ? ` · CDB ${nomeCdb(cdbs[0])} do CDI` : ""}</span></div>
           {!rodadas.length ? <div style={{ padding:18, fontSize:12.5, color:P.suave, textAlign:"center" }}>Quando colocar dinheiro no CDB, aperte "+ Coloquei". Quando tirar, "− Tirei".</div> : (
             <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}>
-              <thead><tr><th style={th}>Valor</th><th style={th}>Entrou</th><th style={th}>Saiu</th><th style={{ ...th, ...r_ }}>Dias</th><th style={{ ...th, ...r_ }}>Rendeu (bruto)</th><th style={{ ...th, ...r_ }}>No seu bolso*</th><th style={th}></th></tr></thead>
-              <tbody>{contas.map(c => (
+              <thead><tr>{varios && <th style={th}>Banco</th>}<th style={th}>Valor</th><th style={th}>Entrou</th><th style={th}>Saiu</th><th style={{ ...th, ...r_ }}>Dias</th><th style={{ ...th, ...r_ }}>Rendeu (bruto)</th><th style={{ ...th, ...r_ }}>No seu bolso*</th><th style={th}></th></tr></thead>
+              <tbody>{contas.map(c => { const cd = cdbDe(c.r); return (
                 <tr key={c.r.id}>
+                  {varios && <td style={td}><span style={{ display:"inline-flex", alignItems:"center" }}>{bolinha(c.cdb)}{cd ? cd.instituicao || "CDB" : c.r.instituicao || "—"}</span></td>}
                   <td style={td}>{v(c.r.valor)}</td><td style={td}>{dataBR(c.r.data).slice(0, 5)}</td>
                   <td style={td}>{c.aberta ? <span style={{ color:P.verde, fontWeight:800 }}>rendendo…</span> : dataBR(c.r.saiu).slice(0, 5)}</td>
                   <td style={{ ...td, ...r_ }}>{c.dias}</td><td style={{ ...td, ...r_, ...verde(c.bruto) }}>{vs(c.bruto)}</td><td style={{ ...td, ...r_, ...verde(c.liq) }}>{vs(c.liq)}</td>
                   <td style={{ ...td, ...r_ }}>
-                    <button title="Editar" onClick={() => setForm({ modo:"editar", id:c.r.id, valorTxt:num(c.r.valor), data:c.r.data, saiu:c.r.saiu || "" })} style={{ border:"none", background:"none", cursor:"pointer", color:P.roxo2, fontSize:13 }}>✎</button>
+                    <button title="Editar" onClick={() => setForm({ modo:"editar", id:c.r.id, inv:c.cdb, valorTxt:num(c.r.valor), data:c.r.data, saiu:c.r.saiu || "" })} style={{ border:"none", background:"none", cursor:"pointer", color:P.roxo2, fontSize:13 }}>✎</button>
                     <button title="Apagar" onClick={() => { if (window.confirm(`Apagar a rodada de ${brl(c.r.valor)} (${dataBR(c.r.data)})?`)) onApagar(c.r.id); }} style={{ border:"none", background:"none", cursor:"pointer", color:P.vermelho, fontSize:13 }}>✕</button></td>
-                </tr>))}</tbody></table></div>)}
+                </tr>); })}</tbody></table></div>)}
           <div style={{ padding:"9px 14px", fontSize:11, color:P.suave, borderTop:`1px solid ${P.linha}`, lineHeight:1.5 }}>
-            * Estimativa pelo CDI oficial. {cfg.tipo === "isento" ? "Desconta o imposto de renda." : <>Desconta IOF e imposto de renda. Tirando com menos de 30 dias o banco cobra IOF, que leva boa parte do rendimento nos primeiros dias{" "}
-            <button onClick={() => setAjuda(a => !a)} style={{ border:"none", background:"none", color:P.roxo2, fontWeight:700, cursor:"pointer", fontSize:11, padding:0, fontFamily:FONT }}>{ajuda ? "esconder tabela" : "ver tabela"}</button>.</>}
-            {ajuda && cfg.tipo !== "isento" && <div style={{ marginTop:6 }}>O IOF leva do rendimento: 1 dia 96% · 3 dias 90% · 7 dias 76% · 10 dias 66% · 15 dias 50% · 20 dias 33% · 25 dias 16% · 30 dias ou mais: nada.</div>}
+            * Estimativa pelo CDI oficial. Desconta o imposto de renda{cdbs.some(c => c.tipo !== "isento") ? <> e, nos CDBs que cobram, o IOF. Tirando com menos de 30 dias o IOF leva boa parte do rendimento nos primeiros dias{" "}
+            <button onClick={() => setAjuda(a => !a)} style={{ border:"none", background:"none", color:P.roxo2, fontWeight:700, cursor:"pointer", fontSize:11, padding:0, fontFamily:FONT }}>{ajuda ? "esconder tabela" : "ver tabela"}</button></> : ""}.
+            {ajuda && <div style={{ marginTop:6 }}>O IOF leva do rendimento: 1 dia 96% · 3 dias 90% · 7 dias 76% · 10 dias 66% · 15 dias 50% · 20 dias 33% · 25 dias 16% · 30 dias ou mais: nada.</div>}
           </div>
         </div>
         <div style={caixaBloco}>
@@ -1730,17 +1776,18 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       </div>
     </div>);
 }
-function GiroCfg({ inicial, onSalvar, onCancelar, campo }) {
+function GiroCfg({ inicial, onSalvar, onCancelar, campo, botao = "Salvar", extra }) {
   const [f, setF] = useState(inicial);
   const lab = { fontSize:12, fontWeight:700, color:P.suave };
   return (
     <div style={{ display:"flex", gap:10, flexWrap:"wrap", alignItems:"flex-end" }}>
-      <label style={lab}>Banco<br/><input style={{ ...campo, width:160 }} placeholder="ex.: Sicoob" value={f.instituicao || ""} onChange={e => setF(x => ({ ...x, instituicao:e.target.value }))}/></label>
+      <label style={lab}>Banco<br/><input style={{ ...campo, width:160 }} placeholder="ex.: Mercado Pago" value={f.instituicao || ""} onChange={e => setF(x => ({ ...x, instituicao:e.target.value }))}/></label>
       <label style={lab}>Rende quanto do CDI (%)<br/><input style={{ ...campo, width:120 }} inputMode="decimal" value={f.pctTxt} onChange={e => setF(x => ({ ...x, pctTxt:e.target.value }))}/></label>
       <label style={{ fontSize:12.5, fontWeight:600, color:P.tinta, display:"flex", alignItems:"center", gap:6, paddingBottom:8 }}>
-        <input type="checkbox" checked={!!f.isento} onChange={e => setF(x => ({ ...x, isento:e.target.checked }))} style={{ accentColor:P.roxo }}/>Meu banco não cobra IOF nesse CDB</label>
-      <Btn primary onClick={() => onSalvar(f)}>Salvar</Btn>
+        <input type="checkbox" checked={!!f.isento} onChange={e => setF(x => ({ ...x, isento:e.target.checked }))} style={{ accentColor:P.roxo }}/>Esse banco não cobra IOF</label>
+      <Btn primary onClick={() => onSalvar(f)}>{botao}</Btn>
       {onCancelar && <Btn onClick={onCancelar}>Cancelar</Btn>}
+      {extra}
     </div>);
 }
 
