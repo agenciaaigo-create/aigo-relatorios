@@ -2749,7 +2749,7 @@ function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje,
             <div style={{ fontSize:11, color:P.suave }}>{total >= meta ? "meta batida! 🎉" : `faltam ${v(meta - total)}`}</div></>
           : <div style={{ fontSize:12, color:P.suave, marginTop:6 }}>defina na aba Geral</div>}</div>
       </div>
-      {(futuro || atual || dosPlanos.length > 0) && (
+      {dosPlanos.length > 0 && (
         <div style={caixaBloco}>
           <Cabeca titulo={`📝 Planejado para ${MESES[+mm.slice(5) - 1].toLowerCase()}`}><HeadBtn onClick={() => planejar(mm)}>+ Planejar</HeadBtn></Cabeca>
           {!dosPlanos.length ? <div style={{ padding:"14px 16px", fontSize:12, color:P.suave }}>Nada planejado. Use “+ Planejar” para dizer quanto pretende colocar ou tirar neste mês e ver como fica o total.</div>
