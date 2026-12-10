@@ -1795,7 +1795,7 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
   const oculto = useContext(OcultarCtx);
   const v = x => oculto ? TRACOS : brl(x);
   const vs = x => oculto ? TRACOS : `${x >= 0 ? "+" : "−"}${brl(Math.abs(x))}`;
-  const itens = Object.entries(invest).filter(([id, x]) => id !== "_meta" && !x.apagado && x.kind !== "mov" && x.kind !== "plano" && x.kind !== "prov" && x.kind !== "giro" && x.kind !== "giro_cfg").map(([id, x]) => ({ id, ...x }))
+  const itens = Object.entries(invest).filter(([id, x]) => id !== "_meta" && !x.apagado && x.kind !== "mov" && x.kind !== "plano" && x.kind !== "prov" && x.kind !== "giro" && x.kind !== "giro_cfg" && x.kind !== "nota").map(([id, x]) => ({ id, ...x }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
   const movs = expandirTransf(Object.entries(invest).filter(([, x]) => x.kind === "mov" && !x.apagado).map(([id, x]) => ({ id, ...x })))
     .sort((a, b) => b.data.localeCompare(a.data));
@@ -1915,6 +1915,8 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
   );
 
   const ctxMes = { itens, movs, planos, movsProj, merc, meta, v, vs, hoje, mesAtual, oculto, feito, onApagar, transformar, editarInfo,
+    notaDe: mm => invest[`nota-${mm}`]?.apagado ? "" : invest[`nota-${mm}`]?.texto || "",
+    salvarNota: (mm, texto) => onSalvar(`nota-${mm}`, { kind:"nota", data:`${mm}-01`, texto }),
     planejar: mm => setFormMov({ plano:true, data: mm === mesAtual ? hoje : `${mm}-05`, tipo:"aporte", inv:itens[0]?.id }),
     lancar: () => setFormMov({ data:hoje, tipo:"aporte", inv:itens[0]?.id }) };
   if (aba !== "geral") return (
@@ -2668,8 +2670,35 @@ function PlanoAno({ ano, onAba, meta, v, oculto, ...c }) {
   );
 }
 
+// ✍️ Anotações do mês: texto livre, salva sozinho (1 s depois de parar de digitar)
+function NotaMes({ mm, texto, onSalvar }) {
+  const [t, setT] = useState(texto);
+  const [estado, setEstado] = useState("");          // "" | "digitando" | "salvo"
+  const ref = useRef(null), editando = useRef(false);
+  useEffect(() => { if (!editando.current) setT(texto); }, [texto]);   // chegou da nuvem (outro aparelho)
+  useEffect(() => {
+    if (t === texto) return;
+    setEstado("digitando");
+    const h = setTimeout(() => { onSalvar(t.slice(0, 4000)); setEstado("salvo"); editando.current = false; }, 1000);
+    return () => clearTimeout(h);
+  }, [t]);
+  useEffect(() => { const el = ref.current; if (el) { el.style.height = "auto"; el.style.height = Math.max(96, el.scrollHeight + 2) + "px"; } }, [t]);
+  return (
+    <div style={caixaBloco}>
+      <Cabeca titulo={`✍️ Anotações de ${MESES[+mm.slice(5) - 1].toLowerCase()}`} sub="seus planos e lembretes, do jeito que quiser escrever">
+        <span style={{ marginLeft:"auto", fontSize:10.5, color:P.suave }}>{estado === "digitando" ? "salvando…" : estado === "salvo" ? "✓ salvo" : ""}</span>
+      </Cabeca>
+      <div style={{ padding:"12px 14px 14px" }}>
+        <textarea ref={ref} value={t} maxLength={4000} onChange={e => { editando.current = true; setT(e.target.value); }}
+          placeholder={"Escreva aqui o que você está pensando para este mês…\nEx.: esperar o Bradesco cair antes de comprar mais."}
+          style={{ width:"100%", boxSizing:"border-box", resize:"vertical", border:"1.5px solid #E8DFA8", background:"#FFFCEB", borderRadius:12, padding:"12px 14px",
+            fontFamily:FONT, fontSize:13.5, lineHeight:1.7, color:"#1F1633", outline:"none", minHeight:96 }}/>
+      </div>
+    </div>);
+}
+
 // ── Um mês aberto: o que aconteceu (passado) ou o que você planejou (futuro) ──
-function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje, mesAtual, oculto, feito, onApagar, planejar, lancar, transformar, editarInfo }) {
+function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje, mesAtual, oculto, feito, onApagar, planejar, lancar, transformar, editarInfo, notaDe, salvarNota }) {
   const nome = `${MESES[+mm.slice(5) - 1]} ${mm.slice(0, 4)}`;
   const futuro = mm > mesAtual, atual = mm === mesAtual;
   const ini = fimDoMes(mesAnt(mm)), fim = futuro || atual ? fimDoMes(mm) : fimDoMes(mm);
@@ -2738,6 +2767,7 @@ function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje,
           {dosPlanos.length > 0 && <div style={{ padding:"8px 14px", fontSize:11, color:P.suave }}>Quando acontecer, clique em <b>✓ Feito</b>: vira um aporte/resgate de verdade (dá para mudar o valor).</div>}
         </div>
       )}
+      <NotaMes key={mm} mm={mm} texto={notaDe(mm)} onSalvar={t => salvarNota(mm, t)}/>
       <div style={caixaBloco}>
         <Cabeca titulo={`📊 Cada investimento em ${MESES[+mm.slice(5) - 1].toLowerCase()}`} sub={futuro ? "previsão" : atual ? "até hoje + previsão até o fim do mês" : ""}/>
         <div style={{ overflowX:"auto" }}>

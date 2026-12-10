@@ -19,6 +19,7 @@ function juntarInvest(a = {}, b = {}) {
     if (!v || typeof v !== "object" || typeof id !== "string" || id.length > 80) continue;
     const limpo = {};
     CAMPOS_TXT.forEach(k => { if (typeof v[k] === "string") limpo[k] = v[k].slice(0, 120); });
+    if (typeof v.texto === "string") limpo.texto = v.texto.slice(0, 4000);   // anotações do mês
     CAMPOS_NUM.forEach(k => { if (v[k] != null && isFinite(Number(v[k]))) limpo[k] = Number(v[k]); });
     if (v.apagado) limpo.apagado = true;
     limpo.upd = Number(v.upd) || 0;
