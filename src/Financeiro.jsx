@@ -1831,6 +1831,30 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
     setFormMov({ ...raw, id: m.orig || m.id, tipo: como === "compra" ? "aporte" : como === "editar" ? raw.tipo : "transf", valorTxt: num(raw.valor || 0),
       ...(como === "compra" ? { origem:"auto" } : {}), ...(como === "editar" ? { editar:true, origem: raw.tipo === "aporte" ? "" : undefined } : {}) }); };
 
+  // ✏️ Ações: corrige quantas cotas você tem e o preço médio (como aparece no app da corretora), sem perder o histórico
+  function corrigirAcao(it, q, custo) {
+    const pm0 = q ? (opsAcao(it, movs).medio || custo / q) : 0;
+    const tq = window.prompt(`Quantas cotas de ${it.ticker || it.nome} você tem hoje? (veja no app da ${it.instituicao || "corretora"})`, String(q));
+    if (tq == null) return;
+    const qn = Math.round(parseValor(tq) * 1e6) / 1e6;
+    if (!(qn >= 0)) return;
+    const tp = window.prompt(`E o preço médio que aparece no app? (R$ por cota)`, num(pm0));
+    if (tp == null) return;
+    const pm = parseValor(tp);
+    // a diferença vai para a quantidade/custo do começo (assim as compras e vendas lançadas continuam valendo)
+    let base = { ...it, qtd: Math.max(0, (it.qtd || 0) + (qn - q)) };
+    const totalCusto = b => { const o = opsAcao(b, movs); return o.q * o.medio; };
+    for (let i = 0; i < 4; i++) {
+      const agora = totalCusto(base), dif = qn * pm - agora;
+      if (Math.abs(dif) < 0.005) break;
+      const k = totalCusto({ ...base, custo: (base.custo || 0) + 1 }) - agora;   // quanto 1 real a mais no começo muda o custo de hoje
+      if (!(k > 0)) break;
+      base = { ...base, custo: Math.max(0, (base.custo || 0) + dif / k) };
+    }
+    onSalvar(it.id, base);
+    setMsg(`✅ ${it.nome || it.ticker}: ${qn} cota${qn !== 1 ? "s" : ""} com preço médio de ${brl(pm)}. O valor de hoje é ${brl(qn * (merc.acoes[it.ticker]?.preco || pm))}.`);
+  }
+
   const ontem = somaDias(hoje, -1), fimAnt = fimDoMes(mesAnt(mesAtual));
   const linhas = itens.map(it => {
     const atual = valorEm(it, movs, hoje, merc) ?? 0;
@@ -2010,6 +2034,7 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
                     onSalvar(it.id, { ...it, saldo: parseValor(t2), liq: t3 ? parseValor(t3) : 0, dataBase: hoje, saldoEm: Date.now() });
                     setMsg(`✅ Saldo de "${it.nome}" ajustado para ${brl(parseValor(t2))}${t3 ? ` (líquido ${brl(parseValor(t3))})` : ""}. Daqui para frente o site calcula o rendimento a partir dele.`);
                   }} style={mini}>Ajustar saldo</button>}
+                  {it.tipo === "acao" && <button onClick={() => corrigirAcao(it, q, custo)} style={mini}>Corrigir cotas</button>}
                   <button onClick={() => setFormMov({ data:hoje, tipo:"aporte", inv:it.id })} style={mini}>+ Aporte / resgate</button>
                   <button onClick={() => setForm(it)} style={mini}>Editar</button>
                 </div>
