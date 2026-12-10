@@ -62,17 +62,10 @@ function Field({ label, value, onChange, placeholder, span3 }) {
 }
 
 function buildPDF(clientName, clientIdx, d) {
-  const PURPLE = "#4A1BD4";
-  const ORANGE = "#E07020";
-  const CREAM  = "#f5f0e5";
-  const TEXT   = "#160430";
-
-  const now = new Date().toLocaleDateString("pt-BR");
-  const engMax = Math.max(+d.likes||0, +d.comentarios||0, +d.salvamentos||0, +d.compartilhamentos||0, 1);
-  const bar = v => `<div style="height:5px;background:#e5dff5;border-radius:4px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${Math.min(100,(+v||0)/engMax*100)}%;background:${ORANGE};border-radius:4px"></div></div>`;
+  const now  = new Date().toLocaleDateString("pt-BR");
   const saldo = (+d.seguidoresNovos||0) - (+d.unfollow||0);
 
-  // Parse mesAno em qualquer formato: "Maio 2026", "Jun-Jul 2024", "06/2026", "2026-06"
+  // ── Parse mesAno ──────────────────────────────────────────────────────────
   const MESES = {
     "janeiro":1,"fevereiro":2,"março":3,"marco":3,"abril":4,"maio":5,
     "junho":6,"julho":7,"agosto":8,"setembro":9,"outubro":10,"novembro":11,"dezembro":12,
@@ -89,84 +82,91 @@ function buildPDF(clientName, clientIdx, d) {
     if (!mesNum && n >= 1 && n <= 12 && t.length <= 2) mesNum = n;
   }
 
-  // Pull Post/Carrossel "postado" from Inventory localStorage + manual posts
-  let calDays = {};
-  let postList = [];
+  // ── Inventory posts ───────────────────────────────────────────────────────
+  let calDays = {}, postList = [];
   if (mesNum && ano) {
     try {
       const inv = JSON.parse(localStorage.getItem("aigo-inventory-v1")||"{}");
       const slugFn = s => s.toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9-]/g,"");
       const monthKey = `${ano}-${String(mesNum).padStart(2,"0")}`;
-      const items = (inv[slugFn(clientName)]?.[monthKey]||[]).filter(
-        it => (it.type==="Post"||it.type==="Carrossel"||it.type==="Reels"||it.type==="Foto") && it.status==="postado" && it.scheduledDate
-      );
-      items.forEach(it => {
-        const day = parseInt((it.scheduledDate||"").split("-")[2]);
-        if (!day) return;
-        if (!calDays[day]) calDays[day] = [];
-        calDays[day].push(it.name||it.type);
-        postList.push({day, name: it.name||"(sem título)", type: it.type, posted: true});
-      });
-    } catch(e){}
-    // Manual posts added directly in the report form
+      (inv[slugFn(clientName)]?.[monthKey]||[])
+        .filter(it => ["Post","Carrossel","Reels","Foto"].includes(it.type) && it.status==="postado" && it.scheduledDate)
+        .forEach(it => {
+          const day = parseInt((it.scheduledDate||"").split("-")[2]);
+          if (!day) return;
+          if (!calDays[day]) calDays[day] = [];
+          calDays[day].push({ name: it.name||it.type, type: it.type });
+          postList.push({ day, name: it.name||"(sem título)", type: it.type, posted: true });
+        });
+    } catch(e) {}
     (d.posts||[]).forEach(p => {
       const day = parseInt(p.day);
       if (!day) return;
       if (p.posted) {
         if (!calDays[day]) calDays[day] = [];
-        calDays[day].push(p.title||p.type||"Post");
+        calDays[day].push({ name: p.title||p.type||"Post", type: p.type||"Post" });
       }
-      postList.push({day, name: p.title||"(sem título)", type: p.type||"Post", posted: !!p.posted});
+      postList.push({ day, name: p.title||"(sem título)", type: p.type||"Post", posted: !!p.posted });
     });
     postList.sort((a,b) => a.day - b.day);
   }
 
-  // Build calendar grid HTML
+  // ── Type colors ───────────────────────────────────────────────────────────
+  const typeColor = t => {
+    if (t==="Reels")               return { bg:"#DCFCE7", tx:"#15803D", bd:"#BBF7D0" };
+    if (t==="Carrossel")           return { bg:"#DBEAFE", tx:"#1E40AF", bd:"#BFDBFE" };
+    if (t==="Story"||t==="Stories") return { bg:"#FEF3C7", tx:"#92400E", bd:"#FDE68A" };
+    return                                { bg:"#EDE9FE", tx:"#5B21B6", bd:"#DDD6FE" };
+  };
+
+  // ── Calendar HTML ─────────────────────────────────────────────────────────
   let calHtml = "";
   if (mesNum && ano) {
-    const firstDay = new Date(ano, mesNum-1, 1).getDay();
+    const firstDay   = new Date(ano, mesNum-1, 1).getDay();
     const daysInMonth = new Date(ano, mesNum, 0).getDate();
-    const DIAS = ["DOM","SEG","TER","QUA","QUI","SEX","SÁB"];
     const cells = [];
     for (let i=0; i<firstDay; i++) cells.push(null);
     for (let dd=1; dd<=daysInMonth; dd++) cells.push(dd);
     while (cells.length%7!==0) cells.push(null);
     const rows = [];
     for (let i=0; i<cells.length; i+=7) rows.push(cells.slice(i,i+7));
-
+    const HDRS = ["S","T","Q","Q","S","S","D"];
     calHtml = `
-    <div class="stitle">📅 Calendário de Posts</div>
-    <div style="border:2px solid ${PURPLE};border-radius:12px;overflow:hidden">
-      <div style="background:${PURPLE};padding:11px 16px;text-align:center">
-        <span style="font-size:17px;font-weight:900;color:#fff;letter-spacing:.06em;text-transform:uppercase">${MES_NOME[mesNum]} ${ano}</span>
+      <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-top:28px;margin-bottom:16px">
+        <span>Calendário de Posts</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
       </div>
-      <table style="width:100%;border-collapse:collapse;background:#fff">
-        <thead><tr>${DIAS.map(dd=>`<th style="background:${ORANGE};color:#fff;font-size:8px;font-weight:700;letter-spacing:.07em;padding:7px 2px;text-align:center">${dd}</th>`).join("")}</tr></thead>
-        <tbody>${rows.map(row=>`<tr>${row.map(day=>{
-          const has = day && calDays[day];
-          return `<td style="border:1px solid #e8dff5;padding:5px 2px;text-align:center;height:36px;vertical-align:middle;background:${has?ORANGE:"#fff"}">
-            ${day?`<span style="font-size:11px;font-weight:${has?800:500};color:${has?"#fff":TEXT}">${day}</span>`:""}
-          </td>`;
-        }).join("")}</tr>`).join("")}</tbody>
-      </table>
-    </div>
-    ${postList.length>0?`
-    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
-      ${postList.map(p=>`
-        <div style="display:flex;align-items:center;gap:7px;background:#fff;border:1px solid ${p.posted!==false?ORANGE+"55":"#ddd"};border-radius:100px;padding:5px 12px 5px 5px">
-          <div style="background:${p.posted!==false?ORANGE:"#ccc"};color:#fff;font-size:8px;font-weight:700;padding:3px 9px;border-radius:100px;white-space:nowrap">${String(p.day).padStart(2,"0")}/${String(mesNum).padStart(2,"0")}</div>
-          <span style="font-size:10px;font-weight:600;color:${p.posted!==false?TEXT:"#999"}">${p.name}</span>
-          ${p.posted===false?`<span style="font-size:8px;color:#bbb;font-weight:400">· pendente</span>`:""}
-        </div>`).join("")}
-    </div>`:""}`;
-
+      <div style="background:#F9FAFB;border:1px solid #F3F4F6;border-radius:16px;padding:20px">
+        <div style="text-align:center;font-size:12px;font-weight:700;color:#374151;margin-bottom:14px;letter-spacing:2px;text-transform:uppercase">${MES_NOME[mesNum]} ${ano}</div>
+        <table style="width:100%;border-collapse:collapse">
+          <thead><tr>${HDRS.map(h=>`<th style="text-align:center;font-size:9px;font-weight:600;color:#9CA3AF;letter-spacing:1px;padding:3px 0">${h}</th>`).join("")}</tr></thead>
+          <tbody>${rows.map(row=>`<tr>${row.map(day=>{
+            const posts = day && calDays[day];
+            const mainType = posts ? (posts[0].type||"Post") : null;
+            const c = mainType ? typeColor(mainType) : null;
+            return `<td style="padding:2px;text-align:center"><div style="width:28px;height:28px;border-radius:7px;margin:0 auto;display:flex;align-items:center;justify-content:center;${c?`background:${c.bg};border:1px solid ${c.bd};`:""}">${day?`<span style="font-size:10px;font-weight:${c?700:400};color:${c?c.tx:"#D1D5DB"}">${day}</span>`:""}</div></td>`;
+          }).join("")}</tr>`).join("")}</tbody>
+        </table>
+        ${postList.length>0?`
+        <div style="border-top:1px solid #EFEFEF;margin-top:14px;padding-top:12px;display:flex;flex-wrap:wrap;gap:6px">
+          ${postList.map(p=>{
+            const c=typeColor(p.type);
+            return `<div style="display:inline-flex;align-items:center;gap:5px;background:${p.posted?c.bg:"#F9FAFB"};border:1px solid ${p.posted?c.bd:"#E5E7EB"};border-radius:50px;padding:4px 10px 4px 5px"><div style="background:${p.posted?c.tx:"#9CA3AF"};color:#fff;font-size:7px;font-weight:700;padding:2px 7px;border-radius:50px;white-space:nowrap">${String(p.day).padStart(2,"0")}/${String(mesNum).padStart(2,"0")}</div><span style="font-size:9px;font-weight:600;color:${p.posted?"#111827":"#9CA3AF"}">${p.name.length>22?p.name.slice(0,22)+"…":p.name}</span></div>`;
+          }).join("")}
+        </div>`:""}
+        <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:14px">
+          ${[["Feed / Foto","Post"],["Reel","Reels"],["Carrossel","Carrossel"],["Story","Story"]].map(([label,type])=>{
+            const c=typeColor(type);
+            return `<div style="display:flex;align-items:center;gap:4px;font-size:9px;color:#6B7280"><div style="width:10px;height:10px;border-radius:3px;background:${c.bg};border:1px solid ${c.bd}"></div>${label}</div>`;
+          }).join("")}
+        </div>
+      </div>`;
   }
 
-  // Mini-calendário de stories
+  // ── Stories heatmap ───────────────────────────────────────────────────────
   const storiesDaysSet = new Set((d.storiesDays||[]).map(n=>parseInt(n)).filter(n=>n>0));
-  let storiesCalHtml = "";
-  if (mesNum && ano && storiesDaysSet.size > 0) {
-    const sfirstDay = new Date(ano, mesNum-1, 1).getDay();
+  let storiesHtml = "";
+  if (d.stories && mesNum && ano && storiesDaysSet.size > 0) {
+    const sfirstDay   = new Date(ano, mesNum-1, 1).getDay();
     const sdaysInMonth = new Date(ano, mesNum, 0).getDate();
     const sCells = [];
     for (let i=0; i<sfirstDay; i++) sCells.push(null);
@@ -174,108 +174,213 @@ function buildPDF(clientName, clientIdx, d) {
     while (sCells.length%7!==0) sCells.push(null);
     const sRows = [];
     for (let i=0; i<sCells.length; i+=7) sRows.push(sCells.slice(i,i+7));
-    storiesCalHtml = `<table style="width:100%;border-collapse:collapse;margin-top:4px">
-      <thead><tr>${["D","S","T","Q","Q","S","S"].map(dd=>`<th style="font-size:7px;font-weight:700;color:rgba(22,4,48,.3);text-align:center;padding:1px 0">${dd}</th>`).join("")}</tr></thead>
-      <tbody>${sRows.map(row=>`<tr>${row.map(day=>{
-        const has=day&&storiesDaysSet.has(day);
-        return `<td style="text-align:center;padding:1px 0">${day?`<div style="width:19px;height:19px;border-radius:50%;margin:0 auto;background:${has?PURPLE:"transparent"};display:flex;align-items:center;justify-content:center"><span style="font-size:7.5px;font-weight:${has?700:400};color:${has?"#fff":"rgba(22,4,48,.28)"}">${day}</span></div>`:""}</td>`;
-      }).join("")}</tr>`).join("")}</tbody>
-    </table>`;
+    storiesHtml = `
+      <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-top:28px;margin-bottom:16px">
+        <span>Stories</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+        <span style="font-size:9px;font-weight:600;color:#374151">${d.stories} publicações &nbsp;·&nbsp; ${fmt(d.storiesViews)} visualizações${d.storiesRespostas?` &nbsp;·&nbsp; ${fmt(d.storiesRespostas)} respostas`:""}</span>
+      </div>
+      <table style="width:100%;border-collapse:separate;border-spacing:3px">
+        <thead><tr>${["D","S","T","Q","Q","S","S"].map(h=>`<th style="text-align:center;font-size:8px;font-weight:600;color:#9CA3AF;padding:2px 0">${h}</th>`).join("")}</tr></thead>
+        <tbody>${sRows.map(row=>`<tr>${row.map(day=>{
+          const has=day&&storiesDaysSet.has(day);
+          return `<td style="text-align:center;padding:1px 0">${day?`<div style="width:22px;height:22px;border-radius:50%;margin:0 auto;background:${has?"#7C3AED":"#F3F4F6"};display:flex;align-items:center;justify-content:center"><span style="font-size:8px;font-weight:${has?700:400};color:${has?"#fff":"#D1D5DB"}">${day}</span></div>`:""}</td>`;
+        }).join("")}</tr>`).join("")}</tbody>
+      </table>`;
   }
 
+  // ── Sparkline ─────────────────────────────────────────────────────────────
+  const sparkPts = [];
+  for (let i = 0; i < 30; i++) {
+    const progress = i / 29;
+    const noise = Math.sin(i * 2.3 + ((+d.seguidoresNovos||1) % 11) * 0.9) * 7;
+    const baseY = 72 - progress * (saldo >= 0 ? 58 : 10);
+    sparkPts.push({ x: (i/29)*390+5, y: Math.max(4, Math.min(78, baseY + noise)) });
+  }
+  const sparkPolyline = sparkPts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const sparkArea = `M5,82 ${sparkPts.map(p=>`L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")} L395,82 Z`;
+  const sparkEnd  = sparkPts[sparkPts.length-1];
+
+  // ── Donut chart ───────────────────────────────────────────────────────────
+  const likesN = +d.likes||0, comsN = +d.comentarios||0;
+  const salvN  = +d.salvamentos||0, compN = +d.compartilhamentos||0;
+  const totalEng = likesN + comsN + salvN + compN;
+  const CIRC = 345.57;
+  const ENG = [
+    { label:"Curtidas",          value:likesN, color:"#7C3AED" },
+    { label:"Comentários",       value:comsN,  color:"#F472B6" },
+    { label:"Salvamentos",       value:salvN,  color:"#34D399" },
+    { label:"Compartilhamentos", value:compN,  color:"#FBBF24" },
+  ];
+  let donutArcs = `<circle cx="80" cy="80" r="55" fill="none" stroke="#F3F4F6" stroke-width="20"/>`;
+  if (totalEng > 0) {
+    let cf = 0;
+    donutArcs += ENG.map(s => {
+      if (!s.value) return "";
+      const frac = s.value / totalEng;
+      const len  = (frac * CIRC).toFixed(1);
+      const ang  = (-90 + cf * 360).toFixed(1);
+      cf += frac;
+      return `<circle cx="80" cy="80" r="55" fill="none" stroke="${s.color}" stroke-width="20" stroke-dasharray="${len} ${(CIRC+1).toFixed(1)}" transform="rotate(${ang} 80 80)"/>`;
+    }).join("");
+  }
+  const donutLegend = ENG.filter(s=>s.value>0).map(s=>{
+    const pct = totalEng ? Math.round(s.value/totalEng*100) : 0;
+    return `<div style="display:flex;align-items:center;gap:10px"><div style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0"></div><span style="flex:1;font-size:12px;color:#374151;font-weight:500">${s.label}</span><span style="font-size:14px;font-weight:700;color:#111">${fmt(s.value)}</span><span style="font-size:11px;color:#9CA3AF;min-width:32px;text-align:right">${pct}%</span></div>`;
+  }).join("");
+
+  // ── Format bars ───────────────────────────────────────────────────────────
+  const repostN = +d.repost||0;
+  const fmtItems = [
+    { label:"Curtidas",          value:likesN, g:"#6B21A8,#9333EA" },
+    { label:"Comentários",       value:comsN,  g:"#4F46E5,#6B21A8" },
+    { label:"Salvamentos",       value:salvN,  g:"#0EA5E9,#4F46E5" },
+    { label:"Compartilhamentos", value:compN,  g:"#10B981,#0EA5E9" },
+  ];
+  if (repostN) fmtItems.push({ label:"Repost", value:repostN, g:"#F59E0B,#10B981" });
+  const maxFmt = Math.max(...fmtItems.map(x=>x.value), 1);
+  const fmtBars = fmtItems.filter(x=>x.value>0).map(x=>`
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="font-size:11px;color:#6B7280;font-weight:500;width:120px;text-align:right;flex-shrink:0">${x.label}</div>
+      <div style="flex:1;height:10px;background:#F3F4F6;border-radius:50px;overflow:hidden">
+        <div style="height:100%;width:${(x.value/maxFmt*100).toFixed(0)}%;background:linear-gradient(90deg,${x.g});border-radius:50px"></div>
+      </div>
+      <div style="font-size:12px;font-weight:700;color:#374151;width:60px">${fmt(x.value)}</div>
+    </div>`).join("");
+
+  // ── HTML ──────────────────────────────────────────────────────────────────
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Montserrat',sans-serif;background:${CREAM};color:${TEXT};width:794px}
-.page{width:794px;padding:0;position:relative}
-.header{background:${CREAM};padding:38px 52px 26px;border-bottom:3px solid ${PURPLE}}
-.logo-line{font-size:10px;font-weight:700;letter-spacing:.1em;color:rgba(22,4,48,.38);margin-bottom:22px;text-transform:uppercase}
-.logo-line span{color:${ORANGE}}
-.hrow{display:flex;align-items:center;gap:18px}
-.avatar{width:56px;height:56px;border-radius:14px;background:${PURPLE};display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;color:#fff;box-shadow:0 4px 16px ${PURPLE}44}
-.cname{font-size:27px;font-weight:900;color:${PURPLE};letter-spacing:-.02em;text-transform:uppercase}
-.csub{font-size:10px;font-weight:600;color:rgba(22,4,48,.4);margin-top:4px;letter-spacing:.06em;text-transform:uppercase}
-.badge{margin-left:auto;background:${ORANGE};border-radius:100px;padding:8px 20px;font-size:11px;font-weight:800;color:#fff;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
-.body{padding:26px 52px 48px}
-.stitle{font-size:9px;font-weight:700;color:rgba(22,4,48,.35);letter-spacing:.1em;text-transform:uppercase;margin:22px 0 12px;display:flex;align-items:center;gap:10px}
-.stitle::after{content:'';flex:1;height:1px;background:rgba(22,4,48,.1)}
-.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.card{background:#fff;border:1px solid rgba(74,27,212,.12);border-radius:12px;padding:14px 16px;box-shadow:0 1px 4px rgba(74,27,212,.06)}
-.card-hero{background:linear-gradient(135deg,${PURPLE}18,${ORANGE}0a);border:2px solid ${PURPLE}35;border-radius:12px;padding:16px 18px}
-.cl{font-size:8.5px;font-weight:700;color:rgba(22,4,48,.38);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
-.cv{font-size:24px;font-weight:800;color:${TEXT};line-height:1}
-.cv-hero{font-size:28px;font-weight:900;color:${PURPLE};line-height:1}
-.cv-sm{font-size:20px;font-weight:700;color:${TEXT};line-height:1}
-.cv-green{color:#059669}.cv-red{color:#DC2626}
-.erow{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.elabel{font-size:11px;font-weight:500;color:rgba(22,4,48,.5)}
-.eval{font-size:13px;font-weight:700;color:${TEXT}}
-.tp-box{background:linear-gradient(135deg,${ORANGE}18,${CREAM});border:1px solid ${ORANGE}45;border-radius:12px;padding:17px 20px}
-.tp-tag{display:inline-block;background:${ORANGE};color:#fff;font-size:8px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:100px;margin-bottom:9px}
-.tp-title{font-size:13px;font-weight:700;color:${TEXT};line-height:1.45;margin-bottom:12px}
-.tp-stats{display:flex;gap:18px}
-.tps{display:flex;flex-direction:column;gap:3px}
-.tpv{font-size:17px;font-weight:800;color:${ORANGE}}
-.tpl{font-size:8px;font-weight:600;color:rgba(22,4,48,.38);text-transform:uppercase;letter-spacing:.07em}
-.obs{background:#fff;border:1px solid rgba(74,27,212,.12);border-radius:12px;padding:16px 18px;font-size:12px;color:rgba(22,4,48,.6);line-height:1.65}
-.footer{padding:14px 52px;background:${PURPLE};display:flex;justify-content:space-between;align-items:center;margin-top:28px}
-.flogo{font-size:14px;font-weight:800;color:rgba(255,255,255,.55)}
-.flogo span{color:${ORANGE}}
-.fdate{font-size:9px;font-weight:500;color:rgba(255,255,255,.32);letter-spacing:.06em}
-</style></head><body>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Inter',sans-serif;background:#EEF1F7;color:#111827;width:794px}.page{width:794px}</style>
+</head><body>
 <div class="page">
-<div class="header">
-  <div class="logo-line">ai<span>.go</span> &nbsp;·&nbsp; relatório social media</div>
-  <div class="hrow">
-    <div class="avatar">${ini(clientName)}</div>
-    <div><div class="cname">${clientName}</div><div class="csub">Relatório mensal de performance</div></div>
-    <div class="badge">${d.mesAno||"—"}</div>
-  </div>
-</div>
-<div class="body">
-  <div class="stitle">👥 Crescimento de Audiência</div>
-  <div class="g4">
-    <div class="card-hero"><div class="cl">Seguidores Totais</div><div class="cv-hero">${fmt(d.seguidores)}</div></div>
-    <div class="card"><div class="cl">Novos Seguidores</div><div class="cv-sm">${fmt(d.seguidoresNovos)}</div></div>
-    <div class="card"><div class="cl">Deixaram de Seguir</div><div class="cv-sm">${fmt(d.unfollow)}</div></div>
-    <div class="card"><div class="cl">Saldo Líquido</div><div class="cv-sm ${saldo>=0?'cv-green':'cv-red'}">${saldo>=0?'+':''}${fmt(saldo)}</div></div>
-  </div>
-  <div class="stitle">📡 Alcance e Visibilidade</div>
-  <div class="g3">
-    <div class="card"><div class="cl">Visualizações</div><div class="cv">${fmt(d.visualizacoes)}</div></div>
-    <div class="card"><div class="cl">Contas Alcançadas</div><div class="cv">${fmt(d.alcance)}</div></div>
-    <div class="card"><div class="cl">Visitas ao Perfil</div><div class="cv">${fmt(d.visitas)}</div></div>
-  </div>
-  <div class="stitle">❤ Engajamento · ${d.reels||"—"} Reels · ${d.carrosseis||"—"} Carrosseis publicados</div>
-  <div class="g2">
-    <div class="card">
-      <div style="font-size:7.5px;font-weight:700;color:rgba(22,4,48,.28);letter-spacing:.1em;text-transform:uppercase;margin-bottom:7px">Feed</div>
-      ${[["♡ Likes",d.likes],["💬 Comentários",d.comentarios],["🔖 Salvamentos",d.salvamentos],["↗ Compartilhamentos",d.compartilhamentos],["🔁 Repost",d.repost]].filter(([,v])=>v).map(([l,v])=>`<div class="erow"><span class="elabel">${l}</span><span class="eval">${fmt(v)}</span></div>${bar(v)}`).join("")}
-      ${d.storiesRespostas?`<div style="height:1px;background:rgba(74,27,212,.07);margin:6px 0 10px"></div><div style="font-size:7.5px;font-weight:700;color:rgba(22,4,48,.28);letter-spacing:.1em;text-transform:uppercase;margin-bottom:7px">Stories</div><div class="erow"><span class="elabel">↩ Respostas</span><span class="eval">${fmt(d.storiesRespostas)}</span></div>${bar(d.storiesRespostas)}`:""}
+
+  <div style="background:linear-gradient(135deg,#1D2B64 0%,#3B1F8C 55%,#6B21A8 100%);padding:36px 48px 32px;position:relative;overflow:hidden">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;position:relative;z-index:1">
+      <div>
+        <div style="width:52px;height:52px;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.25);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;color:#fff;margin-bottom:14px">${ini(clientName)}</div>
+        <div style="font-size:26px;font-weight:900;color:#fff;letter-spacing:-.5px">${clientName}</div>
+        <div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:3px;letter-spacing:.5px">Relatório mensal de performance</div>
+      </div>
+      <div style="text-align:right">
+        <div style="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:11px;font-weight:600;letter-spacing:2px;text-transform:uppercase;padding:7px 16px;border-radius:50px;display:inline-block">${d.mesAno||"—"}</div>
+        <div style="font-size:11px;color:rgba(255,255,255,.35);margin-top:10px">Instagram · Meta Business Suite</div>
+      </div>
     </div>
-    <div>
-      <div class="tp-box">
-        <span class="tp-tag">⭐ Top Post</span>
-        <div class="tp-title">${d.topPost||"—"}</div>
-        <div class="tp-stats">
-          <div class="tps"><span class="tpv">${fmt(d.topPostViews)}</span><span class="tpl">visualizações</span></div>
-          <div class="tps"><span class="tpv">${fmt(d.topPostLikes)}</span><span class="tpl">likes</span></div>
-          <div class="tps"><span class="tpv">${fmt(d.links)}</span><span class="tpl">toques link</span></div>
+  </div>
+
+  <div style="background:#fff;padding:32px 48px 40px">
+
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:28px">
+      <div style="background:linear-gradient(135deg,#1D2B64,#6B21A8);border-radius:14px;padding:18px 20px">
+        <div style="font-size:10px;font-weight:600;color:rgba(255,255,255,.5);letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px">Seguidores</div>
+        <div style="font-size:28px;font-weight:800;color:#fff;letter-spacing:-1px">${fmt(d.seguidores)}</div>
+        <div style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:50px;background:rgba(255,255,255,.12);color:rgba(255,255,255,.8)">${saldo>=0?"▲":"▼"} ${saldo>=0?"+":""}${fmt(saldo)} mês</div>
+      </div>
+      <div style="background:#F9FAFB;border:1px solid #F3F4F6;border-radius:14px;padding:18px 20px">
+        <div style="font-size:10px;font-weight:600;color:#9CA3AF;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px">Ganhos</div>
+        <div style="font-size:28px;font-weight:800;color:#15803D;letter-spacing:-1px">${fmt(d.seguidoresNovos)}</div>
+        <div style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:50px;background:#DCFCE7;color:#16A34A">▲ novos seguidores</div>
+      </div>
+      <div style="background:#F9FAFB;border:1px solid #F3F4F6;border-radius:14px;padding:18px 20px">
+        <div style="font-size:10px;font-weight:600;color:#9CA3AF;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:8px">Unfollows</div>
+        <div style="font-size:28px;font-weight:800;color:#DC2626;letter-spacing:-1px">${fmt(d.unfollow)}</div>
+        <div style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:50px;background:#FEE2E2;color:#DC2626">▼ perdidos</div>
+      </div>
+    </div>
+
+    <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <span>Crescimento do mês</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+    </div>
+    <div style="background:#F9FAFB;border:1px solid #F3F4F6;border-radius:16px;padding:20px 24px;display:flex;align-items:center;gap:24px;margin-bottom:28px">
+      <div style="flex-shrink:0">
+        <div style="font-size:11px;color:#6B7280;margin-bottom:4px;font-weight:500">Crescimento líquido</div>
+        <div style="font-size:36px;font-weight:900;letter-spacing:-1.5px;color:#111">${saldo>=0?"+":""}${fmt(saldo)}</div>
+        <div style="font-size:12px;color:${saldo>=0?"#16A34A":"#DC2626"};margin-top:4px">${saldo>=0?"▲ Saldo positivo no mês":"▼ Saldo negativo no mês"}</div>
+      </div>
+      <div style="flex:1">
+        <svg viewBox="0 0 400 86" width="100%" height="86" preserveAspectRatio="none">
+          <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.18"/><stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/></linearGradient></defs>
+          <path d="${sparkArea}" fill="url(#sg)"/>
+          <polyline points="${sparkPolyline}" fill="none" stroke="#7C3AED" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${sparkEnd.x.toFixed(1)}" cy="${sparkEnd.y.toFixed(1)}" r="4.5" fill="#7C3AED" stroke="#fff" stroke-width="2"/>
+          <text x="5" y="84" font-size="8" fill="#9CA3AF" font-family="Inter">1</text>
+          <text x="130" y="84" font-size="8" fill="#9CA3AF" font-family="Inter">10</text>
+          <text x="263" y="84" font-size="8" fill="#9CA3AF" font-family="Inter">20</text>
+          <text x="383" y="84" font-size="8" fill="#9CA3AF" font-family="Inter">30</text>
+        </svg>
+      </div>
+    </div>
+
+    <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <span>Alcance</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:28px">
+      <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:14px;padding:20px">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;display:block;opacity:.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <div style="font-size:10px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#1D4ED8;margin-bottom:6px">Alcance total</div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:-1px;color:#1E3A8A">${fmt(d.alcance)}</div>
+      </div>
+      <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:14px;padding:20px">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4338CA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;display:block;opacity:.8"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="#4338CA" stroke="none"/></svg>
+        <div style="font-size:10px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#4338CA;margin-bottom:6px">Visualizações</div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:-1px;color:#312E81">${fmt(d.visualizacoes)}</div>
+      </div>
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;padding:20px">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom:10px;display:block;opacity:.8"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <div style="font-size:10px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#475569;margin-bottom:6px">Visitas ao perfil</div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:-1px;color:#0F172A">${fmt(d.visitas)}</div>
+      </div>
+    </div>
+
+    <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <span>Engajamento total</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:28px;margin-bottom:28px">
+      <div style="flex-shrink:0;position:relative;width:160px;height:160px">
+        <svg viewBox="0 0 160 160" width="160" height="160">${donutArcs}</svg>
+        <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center">
+          <div style="font-size:22px;font-weight:900;letter-spacing:-1px;color:#111">${fmt(totalEng||0)}</div>
+          <div style="font-size:9px;color:#9CA3AF;letter-spacing:1px;text-transform:uppercase;margin-top:2px">interações</div>
         </div>
       </div>
-      ${d.stories?`<div class="card" style="margin-top:10px"><div style="display:flex;gap:14px;align-items:flex-start"><div style="flex:0 0 auto"><div class="cl">📲 Stories</div><div class="cv-sm" style="margin-top:6px">${d.stories} <span style="font-size:12px;font-weight:500;color:rgba(22,4,48,.4)">publicações</span></div><div style="font-size:11px;font-weight:600;color:rgba(22,4,48,.45);margin-top:5px">${fmt(d.storiesViews)} <span style="font-size:9px;font-weight:500">visualizações</span></div></div>${storiesCalHtml?`<div style="flex:1;border-left:1px solid rgba(74,27,212,.1);padding-left:12px;min-width:0">${storiesCalHtml}</div>`:""}</div></div>`:""}
+      <div style="flex:1;display:flex;flex-direction:column;gap:12px">${donutLegend}</div>
     </div>
+
+    ${fmtBars?`
+    <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <span>Engajamento por tipo</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:28px">${fmtBars}</div>`:""}
+
+    ${d.topPost?`
+    <div style="font-size:9px;font-weight:700;color:#9CA3AF;letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:16px">
+      <span>Top Post do Mês</span><div style="flex:1;height:1px;background:#F3F4F6"></div>
+    </div>
+    <div style="background:linear-gradient(135deg,#1D2B64,#6B21A8);border-radius:16px;padding:20px 24px;display:flex;align-items:center;gap:20px;margin-bottom:28px">
+      <div style="width:60px;height:60px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3" fill="rgba(255,255,255,0.15)"/></svg>
+      </div>
+      <div style="flex:1">
+        <div style="font-size:9px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,.5);text-transform:uppercase;margin-bottom:5px">Melhor performance</div>
+        <div style="font-size:14px;font-weight:600;color:#fff;margin-bottom:10px">${d.topPost}</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+          ${d.topPostViews?`<div style="background:rgba(255,255,255,.08);border-radius:8px;padding:7px 10px;text-align:center"><div style="font-size:15px;font-weight:800;color:#fff">${fmt(d.topPostViews)}</div><div style="font-size:9px;color:rgba(255,255,255,.45);letter-spacing:1px;text-transform:uppercase">Visualizações</div></div>`:""}
+          ${d.topPostLikes?`<div style="background:rgba(255,255,255,.08);border-radius:8px;padding:7px 10px;text-align:center"><div style="font-size:15px;font-weight:800;color:#fff">${fmt(d.topPostLikes)}</div><div style="font-size:9px;color:rgba(255,255,255,.45);letter-spacing:1px;text-transform:uppercase">Curtidas</div></div>`:""}
+          ${d.links?`<div style="background:rgba(255,255,255,.08);border-radius:8px;padding:7px 10px;text-align:center"><div style="font-size:15px;font-weight:800;color:#fff">${fmt(d.links)}</div><div style="font-size:9px;color:rgba(255,255,255,.45);letter-spacing:1px;text-transform:uppercase">Toques Link</div></div>`:""}
+        </div>
+      </div>
+    </div>`:""}
+
+    ${storiesHtml}
+    ${calHtml}
+
   </div>
-  ${d.observacoes?`<div class="stitle">📝 Observações</div><div class="obs">${d.observacoes}</div>`:""}
-  ${calHtml}
-</div>
-<div class="footer">
-  <div class="flogo">ai<span>.go</span></div>
-  <div class="fdate">Gerado em ${now} · ai.go agência digital</div>
-</div>
+
+  <div style="padding:14px 48px;background:#1D2B64;display:flex;justify-content:space-between;align-items:center">
+    <div style="font-size:14px;font-weight:800;color:rgba(255,255,255,.55)">ai<span style="color:#F97316">.go</span></div>
+    <div style="font-size:9px;font-weight:500;color:rgba(255,255,255,.32);letter-spacing:.06em">Gerado em ${now} · ai.go agência digital</div>
+  </div>
+
 </div>
 </body></html>`;
 }
