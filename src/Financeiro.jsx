@@ -479,7 +479,12 @@ function tirarJaSalvos(novos, salvos) {
       && Math.abs(diaAbs(s) - diaAbs(n)) <= 10 && (pareceMesma(s.descricao, n.descricao) || (s.forma && s.forma === n.forma)));
     if (i >= 0) { usados.add(i); const s = salvos[i];
       tirados.push({ ...n, repetido: `Já salvo: ${s.descricao || "(sem nome)"} · ${MESES[+s.mes.slice(5) - 1]}${s.compra ? ` (compra ${dataBR(s.compra).slice(0, 5)})` : ` dia ${s.dia || "?"}`} · ${brl(s.valor)} · ${ESPACOS[espacoDe(s.secao)].icone} ${SECTIONS[s.secao]?.title || ""}` }); }
-    else ficam.push(n);
+    else {
+      // repetido dentro da mesma leitura (ex.: o mesmo gasto em dois prints, ou no print e no PDF): mesmo valor, nome parecido, data igual ou bem perto
+      const d = ficam.find(f => mesmoValor(f, n) && pareceMesma(f.descricao, n.descricao) && perto(f, n));
+      if (d) tirados.push({ ...n, repetido: `Veio duas vezes nesta leitura: ${d.descricao || "(sem nome)"}${dataReal(d) ? ` (${dataBR(dataReal(d)).slice(0, 5)})` : ""} · ${brl(d.valor)}` });
+      else ficam.push(n);
+    }
   }
   const marcados = novos.map(n => tirados.find(t => t.id === n.id) || n);
   return { ficam, tirados, marcados };
@@ -4112,7 +4117,7 @@ function FinanceiroApp({ senha, sair }) {
   }
 
   // CSV do banco → vai para "Confira o que foi lido", igual aos prints (sem IA)
-  const repetidosTxt = n => n ? ` 🧹 ${n} já estava${n > 1 ? "m" : ""} salvo${n > 1 ? "s" : ""}: ${n > 1 ? "estão riscados" : "está riscado"} em vermelho e não ${n > 1 ? "serão salvos" : "será salvo"} de novo.` : "";
+  const repetidosTxt = n => n ? ` 🧹 ${n} repetido${n > 1 ? "s" : ""} (já salvo${n > 1 ? "s" : ""} ou em dobro na leitura): ${n > 1 ? "estão riscados" : "está riscado"} em vermelho e não ${n > 1 ? "serão salvos" : "será salvo"} de novo.` : "";
   async function importarCSV(arqs) {
     let total = [], pag = 0, est = 0, ent = 0, ruins = 0, faturas = [];
     for (const f of arqs) {
@@ -4387,7 +4392,7 @@ function FinanceiroApp({ senha, sair }) {
               </div>
             </div>
             {nRepRev > 0 && <div style={{ padding:"7px 14px", background:"#FDECEC", color:"#C0392B", fontSize:12, fontWeight:600 }}>
-              Riscados em vermelho = já estavam salvos, por isso não serão salvos de novo. Passe o mouse para ver qual é o igual. Se não for repetido, clique em <b>↩ Não é repetido</b>.
+              Riscados em vermelho = já estavam salvos ou vieram duas vezes na leitura, por isso não serão salvos de novo. Passe o mouse para ver qual é o igual. Se não for repetido, clique em <b>↩ Não é repetido</b>.
             </div>}
             <div style={{ overflowX:"auto" }}>
               <table style={{ borderCollapse:"collapse", width:"100%", minWidth:900, fontFamily:FONT }}>
