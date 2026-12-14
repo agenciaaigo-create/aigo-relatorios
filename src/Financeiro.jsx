@@ -1559,20 +1559,25 @@ function opsAcao(it, movs) {
 function custoAcao(it, movs) { return (it.custo || 0) + movs.filter(m => m.inv === it.id && depoisDaBase(m, it)).reduce((t, m) => t + sinal(m) * (m.valor || 0), 0); }
 
 // Busca o CDI e as cotações (a cada 10 minutos com a aba aberta)
+// O CDI que já veio fica guardado neste aparelho: se o Banco Central sair do ar, as contas continuam
+// (os dias que faltam usam a última taxa conhecida).
+const CDI_KEY = "aigo-fin-cdi";
+const montaCdi = taxas => { const dias = Object.keys(taxas).sort(), fim = dias[dias.length - 1] || null; return { taxas, fim, ultima: fim ? taxas[fim] : 0 }; };
 function useMercado(tickers, desde) {
-  const [m, setM] = useState({ cdi:{ taxas:{}, fim:null, ultima:0 }, acoes:{}, erros:[], quando:null, carregando:true });
+  const [m, setM] = useState(() => ({ cdi: montaCdi(lerJSON(CDI_KEY, {})), acoes:{}, erros:[], quando:null, carregando:true }));
   const chave = tickers.join(",") + "|" + desde;
   useEffect(() => {
     let vivo = true;
     async function buscar() {
+      const guardado = lerJSON(CDI_KEY, {});
       try {
         const r = await fetch(`/api/fin-mercado?desde=${desde}&tickers=${tickers.join(",")}`);
         const j = await r.json();
         if (!vivo) return;
-        const taxas = Object.fromEntries((j.cdi || []).map(x => [x.data, x.taxa]));
-        const fim = (j.cdi || []).length ? j.cdi[j.cdi.length - 1].data : null;
-        setM({ cdi:{ taxas, fim, ultima: fim ? taxas[fim] : 0 }, acoes:j.acoes || {}, erros:j.erros || [], quando:new Date(), carregando:false });
-      } catch { if (vivo) setM(x => ({ ...x, erros:["Sem conexão com os dados do mercado"], carregando:false })); }
+        const taxas = { ...guardado, ...Object.fromEntries((j.cdi || []).map(x => [x.data, x.taxa])) };
+        if ((j.cdi || []).length) try { localStorage.setItem(CDI_KEY, JSON.stringify(taxas)); } catch {}
+        setM({ cdi: montaCdi(taxas), acoes:j.acoes || {}, erros:j.erros || [], quando:new Date(), carregando:false });
+      } catch { if (vivo) setM(x => ({ ...x, cdi: montaCdi(guardado), erros:["Sem conexão com os dados do mercado"], carregando:false })); }
     }
     buscar();
     const t = setInterval(() => { if (document.visibilityState === "visible") buscar(); }, 10 * 60 * 1000);
@@ -1688,6 +1693,10 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
   const enviar = () => form.modo === "tirar" ? tirar(form) : colocar(form);
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+      {!merc.carregando && !merc.cdi.fim && rodadas.length > 0 &&
+        <div style={{ background:"#FFF4E0", border:"1px solid #F2C26B", color:"#8A5A00", borderRadius:12, padding:"10px 14px", fontSize:12.5 }}>
+          ⚠️ O site do Banco Central (de onde vem o CDI) está fora do ar agora, por isso o rendimento aparece zerado.
+          Ele volta sozinho quando o Banco Central voltar (o site tenta de novo a cada 10 minutos).</div>}
       <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px" }}>
         <div style={{ display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
           <div style={{ fontSize:30 }}>💰</div>
