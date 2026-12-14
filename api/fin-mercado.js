@@ -20,12 +20,37 @@ async function comCache(chave, fn) {
   cache.set(chave, { t: Date.now(), v });
   return v;
 }
+// Último CDI que deu certo fica guardado no banco (Upstash): se o Banco Central sair do ar, usamos ele
+const R_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const R_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+async function redis(cmd) {
+  if (!R_URL || !R_TOKEN) return null;
+  const r = await fetch(R_URL, { method: "POST", headers: { Authorization: `Bearer ${R_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(cmd) });
+  if (!r.ok) throw new Error(`banco respondeu ${r.status}`);
+  return (await r.json()).result;
+}
+async function cdiGuardado() { const v = await redis(["GET", "fin:cdi"]); return v ? JSON.parse(v) : []; }
+let cdiSalvoAte = "";
+async function guardarCdi(lista) {
+  const fim = lista.length ? lista[lista.length - 1].data : "";
+  if (!fim || fim <= cdiSalvoAte) return;
+  const mapa = Object.fromEntries((await cdiGuardado()).map(x => [x.data, x.taxa]));
+  lista.forEach(x => { mapa[x.data] = x.taxa; });
+  const tudo = Object.entries(mapa).sort(([a], [b]) => a.localeCompare(b)).slice(-600).map(([data, taxa]) => ({ data, taxa }));
+  await redis(["SET", "fin:cdi", JSON.stringify(tudo)]);
+  cdiSalvoAte = fim;
+}
 const br = iso => iso.split("-").reverse().join("/");
 
 async function cdi(desde) {
   const hoje = new Date().toISOString().slice(0, 10);
   const url = `https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados?formato=json&dataInicial=${br(desde)}&dataFinal=${br(hoje)}`;
-  const out = await buscar(url);
+  // o Banco Central às vezes responde 503: tenta de novo algumas vezes
+  let out;
+  for (let i = 0; ; i++) {
+    try { out = await buscar(url); break; }
+    catch (e) { if (i >= 2) throw e; await new Promise(r => setTimeout(r, 700 * (i + 1))); }
+  }
   return out.map(x => ({ data: x.data.split("/").reverse().join("-"), taxa: Number(x.valor) })).filter(x => x.taxa >= 0);
 }
 
@@ -102,11 +127,13 @@ export default async function handler(req, res) {
     return res.status(200).json(out);
   }
   const out = { cdi: [], acoes: {}, erros: [], quando: new Date().toISOString() };
-  try { out.cdi = await comCache(`cdi|${desde}`, () => cdi(desde)); } catch (e) { out.erros.push(`CDI: ${e.message}`); }
+  try { out.cdi = await comCache(`cdi|${desde}`, () => cdi(desde)); guardarCdi(out.cdi).catch(() => {}); }
+  catch (e) { out.erros.push(`CDI: ${e.message}`); out.cdi = (await cdiGuardado().catch(() => [])).filter(x => x.data >= desde); }
   await Promise.all(tickers.map(async t => {
     try { out.acoes[t] = await comCache(`${t}|${desde}`, () => acaoYahoo(t, desde).catch(() => acaoBrapi(t, desde))); }
     catch (e) { out.erros.push(`${t}: ${e.message}`); }
   }));
-  res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate=3600");
+  // com o Banco Central fora, não guarda a resposta na Vercel (para pegar o CDI assim que ele voltar)
+  res.setHeader("Cache-Control", out.erros.some(e => e.startsWith("CDI")) ? "no-store" : "s-maxage=900, stale-while-revalidate=3600");
   return res.status(200).json(out);
 }
