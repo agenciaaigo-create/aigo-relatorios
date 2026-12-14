@@ -3984,11 +3984,28 @@ function FinanceiroApp({ senha, sair }) {
   const edit = (id, patch) => setRows(rs => rs.map(r => r.id === id ? marcar(normalize({ ...r, ...patch, auto:false })) : r));
   const add = secao => setRows(rs => [...rs, marcar(normalize({ secao, mes, dia:"", status: secao === "receita" ? "pago" : "nao_pago" }))]);
   const registrarApagados = ids => { const agora = Date.now(); setApagados(ap => [...ap.filter(a => !ids.includes(a.id)), ...ids.map(id => ({ id, upd:agora }))]); };
+  // ↩ Desfazer: guarda o que acabou de ser excluído por alguns segundos
+  const [desfazer, setDesfazer] = useState(null);   // { txt, rows?, invest?, clientes? }
+  useEffect(() => { if (!desfazer) return; const t = setTimeout(() => setDesfazer(null), 15000); return () => clearTimeout(t); }, [desfazer]);
+  const voltar = () => {
+    const d = desfazer; if (!d) return; const agora = Date.now();
+    if (d.rows?.length) {
+      const ids = new Set(d.rows.map(r => r.id));
+      setRows(rs => sortRows([...rs.filter(r => !ids.has(r.id)), ...d.rows.map(r => ({ ...r, upd:agora }))]));
+      setApagados(ap => ap.filter(a => !ids.has(a.id)));
+    }
+    const reviver = obj => { const { apagado, ...resto } = obj; return { ...resto, upd:agora }; };
+    if (d.invest) setInvest(cs => ({ ...cs, ...Object.fromEntries(Object.entries(d.invest).map(([id, x]) => [id, reviver(x)])) }));
+    if (d.clientes) setClientes(cs => ({ ...cs, ...Object.fromEntries(Object.entries(d.clientes).map(([id, x]) => [id, reviver(x)])) }));
+    setDesfazer(null); setMsg(`↩ Voltou: ${d.txt}`);
+  };
+  const nomeDe = r => `"${r.descricao || brl(r.valor)}"`;
   const remove = id => {
     const r = rows.find(x => x.id === id);
-    if ((r.descricao || r.valor) && !window.confirm(`Excluir "${r.descricao || brl(r.valor)}"?`)) return;
+    if ((r.descricao || r.valor) && !window.confirm(`Excluir ${nomeDe(r)}?`)) return;
     setRows(rs => rs.filter(x => x.id !== id));
     registrarApagados([id]);
+    if (r.descricao || r.valor) setDesfazer({ txt: nomeDe(r), rows:[r] });
   };
   const sortDia = () => setRows(sortRows);
 
@@ -4025,6 +4042,7 @@ function FinanceiroApp({ senha, sair }) {
     const ids = new Set(selecionados.map(r => r.id));
     setRows(rs => rs.filter(r => !ids.has(r.id)));
     registrarApagados([...ids]);
+    setDesfazer({ txt: ids.size === 1 ? nomeDe(selecionados[0]) : `${ids.size} lançamentos`, rows: selecionados });
     setMsg(`🗑 ${ids.size} lançamento${ids.size > 1 ? "s" : ""} excluído${ids.size > 1 ? "s" : ""}.`);
     setSel(new Set());
   }
@@ -4254,6 +4272,14 @@ function FinanceiroApp({ senha, sair }) {
     <div className={"fin-app" + (ocultar ? " fin-ocultar" : "")} style={{ minHeight:"100vh", background:P.bg, fontFamily:FONT, color:P.tinta }}
       onDragOver={e => { if (!investir && [...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); setDrag(true); } }}>
       <style>{CSS()}</style>
+      {desfazer && <div role="status" style={{ position:"fixed", left:"50%", bottom:22, transform:"translateX(-50%)", zIndex:200, background:"#1F1633", color:"#fff",
+        borderRadius:14, padding:"10px 10px 10px 16px", display:"flex", alignItems:"center", gap:12, boxShadow:"0 10px 30px rgba(31,22,51,.35)",
+        fontSize:13, maxWidth:"calc(100vw - 32px)" }}>
+        <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>🗑 Excluído: {desfazer.txt}</span>
+        <button onClick={voltar} style={{ border:"none", background:"#fff", color:P.roxo, borderRadius:9, padding:"7px 14px", fontFamily:FONT, fontSize:13,
+          fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>↩ Desfazer</button>
+        <button onClick={() => setDesfazer(null)} aria-label="Fechar" style={{ border:"none", background:"none", color:"#B9AEDB", cursor:"pointer", fontSize:14 }}>✕</button>
+      </div>}
       <Motivacao rows={rows} ocultar={ocultar}/>
 
       {/* menu lateral (computador) */}
@@ -4341,7 +4367,12 @@ function FinanceiroApp({ senha, sair }) {
           <LembreteBackup onFazer={() => setBackupJan({ modo:"fazer" })}/>
           <Investimentos invest={invest} setMsg={setMsg} ano={ano} aba={aba} onAba={setAba}
             onSalvar={(id, x) => setInvest(cs => ({ ...cs, [id]: { ...x, upd:Date.now() } }))}
-            onApagar={id => setInvest(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } }))}/>
+            onApagar={id => { const x = invest[id];
+              const nome = !x ? "" : x.nome || x.ticker ? `"${x.nome || x.ticker}"` : x.kind === "giro_cfg" ? `o CDB ${x.instituicao || ""}` : x.kind === "giro" ? "a rodada do giro"
+                : x.kind === "mov" ? "a movimentação" : x.kind === "plano" ? "o planejamento" : "o item";
+              // vários apagados de uma vez (ex.: CDB com as rodadas) voltam juntos
+              if (x) setDesfazer(d => d?.invest && Date.now() - d.t < 1000 ? { ...d, txt:nome, invest:{ ...d.invest, [id]: x } } : { txt:nome, invest:{ [id]: x }, t:Date.now() });
+              setInvest(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } })); }}/>
           <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginTop:24, fontSize:11, color:P.suave }}>{barraBackup}</div>
         </> : <>
         {/* faixa do mês + ações */}
@@ -4572,7 +4603,8 @@ function FinanceiroApp({ senha, sair }) {
         {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg}
           onEditRow={edit} onRemoveRow={remove} onAddRow={r => setRows(rs => [...rs, marcar(normalize(r))])}
           onCliente={(id, c) => setClientes(cs => ({ ...cs, [id]: { ...c, upd:Date.now() } }))}
-          onApagarCliente={id => setClientes(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } }))}
+          onApagarCliente={id => { const c = clientes[id]; if (c) setDesfazer({ txt: c.nome ? `"${c.nome}"` : "o cliente", clientes:{ [id]: c } });
+            setClientes(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } })); }}
           onMeta={v => setClientes(cs => ({ ...cs, _meta: { valor:v, upd:Date.now() } }))}/>) : pessoal ? (
           <MesPessoal {...{ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba,
             mudarGrupo: (id, g) => edit(id, { categoria:g }) }}/>
