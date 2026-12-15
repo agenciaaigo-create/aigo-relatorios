@@ -297,6 +297,14 @@ body{background:${P.bg}}
 .fin-2col{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media (min-width:1100px){.fin-2col{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media (max-width:900px){.fin-giro-grid{grid-template-columns:1fr!important}}
+.fin-carrossel{grid-column:1/-1}
+@media (min-width:1200px){.fin-carrossel{grid-column:span 3}}
+.fin-carrossel-trilho{display:grid;grid-auto-flow:column;grid-auto-columns:calc(100% - 34px);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.fin-carrossel-trilho::-webkit-scrollbar{display:none}
+.fin-carrossel-trilho>*{scroll-snap-align:start}
+@media (min-width:900px){.fin-carrossel-trilho{grid-auto-columns:calc(50% - 22px)}}
+@media (min-width:1200px){.fin-carrossel-trilho{grid-auto-columns:calc((100% - 20px) / 3)}.fin-carrossel-pontos{display:none!important}}
+.fin-seta-car{border:1px solid ${P.lilas};background:${P.papel};color:${P.roxo};border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:15px;line-height:1;padding:0}
 .fin-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
 @media (min-width:1200px){.fin-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.fin-kpis.fin-kpis5{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (max-width:560px){.fin-kpis{grid-template-columns:1fr}}
@@ -1954,13 +1962,8 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
       {avisos && <AvisosCelular onFechar={() => setAvisos(false)} setMsg={setMsg}/>}
 
       <div className="fin-kpis">
-        <div style={caixaK}><div style={rotK}>Patrimônio investido</div><div style={{ fontSize:22, fontWeight:900, marginTop:3 }}>{v(patrimonio)}</div>
-          <div style={{ fontSize:12, marginTop:2 }}>Líquido <b style={{ color:P.roxo }}>{v(patrimonioLiq)}</b></div>
-          <div style={{ fontSize:10.5, color:P.suave }}>{semLiq ? `${semLiq} caixinha${semLiq > 1 ? "s" : ""} sem o líquido informado` : `bruto · ${itens.length} investimento${itens.length > 1 ? "s" : ""}`}</div></div>
-        <div style={caixaK}><div style={rotK}>Rendeu este mês</div><div style={{ fontSize:22, fontWeight:900, marginTop:3, color: rendMes >= 0 ? P.verde : P.vermelho }}>{vs(rendMes)}</div>
-          <DivisaoRend linhas={linhas} k="mes" vs={vs}/></div>
-        <div style={caixaK}><div style={rotK}>Hoje</div><div style={{ fontSize:22, fontWeight:900, marginTop:3, color: rendDia >= 0 ? P.verde : P.vermelho }}>{vs(rendDia)}</div>
-          <DivisaoRend linhas={linhas} k="dia" vs={vs}/></div>
+        <CarrosselInv linhas={linhas} v={v} vs={vs} merc={merc} hoje={hoje} patrimonio={patrimonio} patrimonioLiq={patrimonioLiq} semLiq={semLiq}
+          rendMes={rendMes} rendDia={rendDia} rotK={rotK}/>
         <button onClick={() => { const t = window.prompt("Meta de patrimônio (R$):", meta ? num(meta) : ""); if (t != null) onSalvar("_meta", { valor: parseValor(t) }); }}
           style={{ ...caixaK, textAlign:"left", cursor:"pointer", fontFamily:FONT }}>
           <div style={rotK}>🎯 Meta {meta ? "" : "— definir"}</div>
@@ -2123,6 +2126,68 @@ const botaoCab = on => ({ background: on ? P.roxo2 : "transparent", color: on ? 
   borderRadius:7, padding:"3px 9px", fontFamily:FONT, fontSize:10.5, fontWeight:700, cursor:"pointer" });
 
 // Divisão do rendimento nos cards do topo: caixinhas × ações e FIIs
+// 💰 Caixinhas · 📈 Bolsa · Tudo: cartões de arrastar para o lado (abre sempre nas Caixinhas)
+function CarrosselInv({ linhas, v, vs, merc, hoje, patrimonio, patrimonioLiq, semLiq, rendMes, rendDia, rotK }) {
+  const ref = useRef(null);
+  const [i, setI] = useState(0);
+  const grupo = f => { const l = linhas.filter(f); return { tem: l.length > 0, n: l.length, atual: l.reduce((t, x) => t + x.atual, 0), liq: l.reduce((t, x) => t + x.liq, 0),
+    mes: l.reduce((t, x) => t + x.mes, 0), dia: l.reduce((t, x) => t + x.dia, 0), total: l.reduce((t, x) => t + x.total, 0) }; };
+  const rf = grupo(l => l.it.tipo === "cdi"), rv = grupo(l => l.it.tipo === "acao");
+  // média por dia útil no mês (dias com CDI até hoje)
+  const diasUteis = Object.keys(merc.cdi.taxas || {}).filter(d => d.startsWith(hoje.slice(0, 7)) && d <= hoje).length;
+  const cor = x => x >= 0 ? P.verde : P.vermelho;
+  const dupla = (g, cores = true) => (
+    <div style={{ display:"flex", gap:18, marginTop:10 }}>
+      {[["Este mês", g.mes], ["Hoje", g.dia]].map(([t, x]) => <div key={t} style={{ flex:1 }}>
+        <div style={{ fontSize:11.5, color:P.suave }}>{t}</div>
+        <div style={{ fontSize:19, fontWeight:900, color: cores ? cor(x) : P.tinta }}>{vs(x)}</div></div>)}
+    </div>);
+  const slides = [
+    rf.tem && { k:"rf", nome:"💰 Caixinhas", fundo:"linear-gradient(135deg,#E3F5E9,#F3FBF5)", borda:"#BFE3CB", corpo: <>
+      <div style={rotK}>💰 Caixinhas</div>
+      <div style={{ fontSize:26, fontWeight:900, marginTop:4 }}>{v(rf.atual)}</div>
+      <div style={{ fontSize:11.5, color:P.suave }}>{rf.n} caixinha{rf.n > 1 ? "s" : ""} / CDB{rf.n > 1 ? "s" : ""} · líquido {v(rf.liq)}</div>
+      {dupla(rf)}
+      <div style={{ fontSize:11.5, color:P.suave, marginTop:8 }}>{diasUteis && rf.mes > 0 ? `≈ ${v(rf.mes / diasUteis)} por dia útil, em média` : "rende todo dia útil"}</div>
+    </> },
+    rv.tem && { k:"rv", nome:"📈 Bolsa", fundo:"linear-gradient(135deg,#EEE9FB,#F8F6FD)", borda:"#D6CCF2", corpo: <>
+      <div style={rotK}>📈 Bolsa · ações e FIIs</div>
+      <div style={{ fontSize:26, fontWeight:900, marginTop:4 }}>{v(rv.atual)}</div>
+      <div style={{ fontSize:11.5, color:P.suave }}>sobe e desce todo dia · desde a compra: <b style={{ color:cor(rv.total) }}>{vs(rv.total)}</b></div>
+      {dupla(rv)}
+      <div style={{ fontSize:11.5, color:P.suave, marginTop:8 }}>{rv.atual - rv.mes > 0 ? `${rv.mes >= 0 ? "+" : "−"}${num(Math.abs(rv.mes / (rv.atual - rv.mes) * 100))}% no mês` : ""}</div>
+    </> },
+    { k:"tudo", nome:"Tudo", fundo:P.papel, borda:P.linha, corpo: <>
+      <div style={rotK}>Tudo junto · patrimônio investido</div>
+      <div style={{ fontSize:26, fontWeight:900, marginTop:4 }}>{v(patrimonio)}</div>
+      <div style={{ fontSize:11.5, color:P.suave }}>Líquido <b style={{ color:P.roxo }}>{v(patrimonioLiq)}</b>{semLiq ? ` · ${semLiq} caixinha${semLiq > 1 ? "s" : ""} sem o líquido informado` : ""}</div>
+      {dupla({ mes:rendMes, dia:rendDia })}
+      {rf.tem && rv.tem && <div style={{ fontSize:11.5, color:P.suave, marginTop:8 }}>
+        caixinhas <b style={{ color:cor(rf.mes) }}>{vs(rf.mes)}</b> · bolsa <b style={{ color:cor(rv.mes) }}>{vs(rv.mes)}</b> no mês</div>}
+    </> },
+  ].filter(Boolean);
+  const ir = n => { const el = ref.current, alvo = el?.children[n]; if (alvo) el.scrollTo({ left: alvo.offsetLeft - el.children[0].offsetLeft, behavior:"smooth" }); };
+  const aoRolar = () => { const el = ref.current; if (!el) return;
+    const pos = [...el.children].map(c => Math.abs(c.offsetLeft - el.children[0].offsetLeft - el.scrollLeft));
+    setI(pos.indexOf(Math.min(...pos))); };
+  return (
+    <div className="fin-carrossel" style={{ minWidth:0 }}>
+      <div ref={ref} onScroll={aoRolar} className="fin-carrossel-trilho">
+        {slides.map(sl => (
+          <div key={sl.k} style={{ background:sl.fundo, border:`1.5px solid ${sl.borda}`, borderRadius:14, padding:"14px 16px", boxSizing:"border-box" }}>{sl.corpo}</div>))}
+      </div>
+      {slides.length > 1 && <div className="fin-carrossel-pontos" style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:10, marginTop:8 }}>
+        <button onClick={() => ir(Math.max(0, i - 1))} disabled={i === 0} aria-label="Anterior" className="fin-seta-car" style={{ opacity: i === 0 ? .3 : 1 }}>‹</button>
+        {slides.map((sl, n) => (
+          <button key={sl.k} onClick={() => ir(n)} aria-label={sl.nome} title={sl.nome}
+            style={{ border:"none", padding:0, cursor:"pointer", height:8, width: n === i ? 22 : 8, borderRadius:4, background: n === i ? P.roxo : P.lilas, transition:"width .2s" }}/>))}
+        <span style={{ fontSize:11.5, color:P.suave, fontWeight:700, minWidth:86 }}>{slides[i]?.nome}</span>
+        <button onClick={() => ir(Math.min(slides.length - 1, i + 1))} disabled={i === slides.length - 1} aria-label="Próximo" className="fin-seta-car"
+          style={{ opacity: i === slides.length - 1 ? .3 : 1 }}>›</button>
+      </div>}
+    </div>);
+}
+
 function DivisaoRend({ linhas, k, vs }) {
   const rf = linhas.filter(l => l.it.tipo === "cdi").reduce((t, l) => t + l[k], 0);
   const rv = linhas.filter(l => l.it.tipo === "acao").reduce((t, l) => t + l[k], 0);
