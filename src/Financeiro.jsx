@@ -460,6 +460,7 @@ const sortRows = rows => [...rows].sort((a, b) =>
   a.mes.localeCompare(b.mes) || (a.dia === "" ? 99 : a.dia) - (b.dia === "" ? 99 : b.dia) || a.ord - b.ord || a.id.localeCompare(b.id));
 // Marca uma linha nova ou alterada para a sincronização
 const marcar = r => ({ ...r, upd: Date.now(), disp: r.disp || DISP, ord: r.ord || Date.now() });
+const FILTRO0 = { forma:[], categoria:[], status:[] };
 const igual = (a, b) => { const k = x => JSON.stringify([...x].sort((p, q) => String(p.id).localeCompare(String(q.id)))); return k(a) === k(b); };
 
 // Identifica lançamentos iguais (para não duplicar ao importar o mesmo print de novo)
@@ -4003,12 +4004,13 @@ function FinanceiroApp({ senha, sair }) {
   const doMes = useMemo(() => rowsEsp.filter(r => r.mes === mes), [rowsEsp, mes]);
   // Em Parcelas e Extras e em todas as tabelas do Pessoal, as linhas com parcela no Info (ex.: 3/10) ficam sempre no topo
   // 🔽 Filtro das tabelas do mês (forma de pagamento, categoria, status). Linha recém-criada (vazia) sempre aparece.
-  const [filtro, setFiltro] = useState({ forma:"", categoria:"", status:"" });
+  // filtro: em cada grupo dá para marcar várias opções (ex.: Cartão e Nubank) — vale qualquer uma delas
+  const [filtro, setFiltro] = useState(FILTRO0);
   const [filtroAberto, setFiltroAberto] = useState(false);
-  const filtrando = !!(filtro.forma || filtro.categoria || filtro.status);
+  const filtrando = !!(filtro.forma.length || filtro.categoria.length || filtro.status.length);
   const catDe = r => r.secao === "receita" ? r.servico : r.categoria;
-  const passa = r => (!r.descricao && !r.valor) || ((!filtro.forma || r.forma === filtro.forma) && (!filtro.categoria || catDe(r) === filtro.categoria)
-    && (!filtro.status || r.status === filtro.status));
+  const passa = r => (!r.descricao && !r.valor) || ((!filtro.forma.length || filtro.forma.includes(r.forma)) && (!filtro.categoria.length || filtro.categoria.includes(catDe(r)))
+    && (!filtro.status.length || filtro.status.includes(r.status)));
   const bySec = s => {
     const rs = doMes.filter(r => r.secao === s && (!filtrando || passa(r)));
     if (s !== "extra" && !s.startsWith("p_")) return rs;
@@ -4591,11 +4593,6 @@ function FinanceiroApp({ senha, sair }) {
           const cats = [...new Set(comDados.map(catDe).filter(Boolean))].sort((a, b) => a.localeCompare(b));
           const achados = comDados.filter(passa), saiu = achados.filter(r => r.secao !== "receita"), entrou = achados.filter(r => r.secao === "receita");
           const soma = l => l.reduce((t, r) => t + r.valor, 0), aberto = soma(saiu.filter(r => r.status !== "pago"));
-          const sel = (k, rotulo, ops) => (
-            <select value={filtro[k]} onChange={e => setFiltro(f => ({ ...f, [k]: e.target.value }))} aria-label={rotulo}
-              style={{ border:`1px solid ${filtro[k] ? P.roxo2 : P.lilas}`, background: filtro[k] ? P.roxo2 : P.papel, color: filtro[k] ? "#fff" : P.tinta,
-                borderRadius:999, padding:"5px 10px", fontFamily:FONT, fontSize:12, fontWeight:700, cursor:"pointer", maxWidth:220 }}>
-              <option value="">{rotulo}: todas</option>{ops.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>);
           return (
             <div style={{ marginBottom:12, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
               {paresRep.length > 0 && <button onClick={() => setVerRep(paresRep)} title="Mesmo valor em até 10 dias" style={{ border:"1px solid #F2C26B", background:"#FFF4E0", color:"#8A5A00",
@@ -4631,21 +4628,21 @@ function FinanceiroApp({ senha, sair }) {
                   <Btn primary style={{ marginLeft:"auto" }} onClick={() => { naoRepetido(vis.filter(([a, b]) => ids.has(a.id) && ids.has(b.id))); setVerRep(false);
                     setMsg("✓ Conferido: esses lançamentos não são repetidos e saíram do aviso."); }}>✓ OK, já conferi tudo</Btn></div>}</>; })()}
               </Janela>}
-              {(() => { const nAtivos = ["forma", "categoria", "status"].filter(k => filtro[k]).length;
+              {(() => { const nAtivos = filtro.forma.length + filtro.categoria.length + filtro.status.length;
                 return <button onClick={() => setFiltroAberto(a => !a)} aria-expanded={filtroAberto} style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:999, padding:"6px 13px",
                   border:`1px solid ${filtroAberto || nAtivos ? P.roxo2 : P.linha}`, background: filtroAberto ? P.roxo2 : P.papel, color: filtroAberto ? "#fff" : P.roxo2,
                   fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer" }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>
                   Filtrar{nAtivos ? <span style={{ background: filtroAberto ? "#fff" : P.roxo2, color: filtroAberto ? P.roxo2 : "#fff", borderRadius:999, padding:"0 6px", fontSize:10.5 }}>{nAtivos}</span> : null}
                 </button>; })()}
-              {!filtroAberto && ["forma", "categoria", "status"].filter(k => filtro[k]).map(k => (
-                <span key={k} style={{ display:"inline-flex", alignItems:"center", gap:6, background:P.lilasClaro, color:P.roxo2, borderRadius:999, padding:"4px 6px 4px 11px", fontSize:12, fontWeight:700 }}>
-                  {k === "status" ? (filtro[k] === "pago" ? "Pago" : "Não pago") : filtro[k]}
-                  <button onClick={() => setFiltro(f => ({ ...f, [k]: "" }))} aria-label="Tirar filtro" style={{ border:"none", background:P.papel, color:P.roxo2, borderRadius:"50%", width:18, height:18, cursor:"pointer", fontSize:10, lineHeight:1 }}>✕</button>
+              {!filtroAberto && ["forma", "categoria", "status"].flatMap(k => filtro[k].map(val => [k, val])).map(([k, val]) => (
+                <span key={k + val} style={{ display:"inline-flex", alignItems:"center", gap:6, background:P.lilasClaro, color:P.roxo2, borderRadius:999, padding:"4px 6px 4px 11px", fontSize:12, fontWeight:700 }}>
+                  {k === "status" ? (val === "pago" ? "Pago" : "Não pago") : k === "forma" ? chipOf("forma", val)?.[3] || val : val}
+                  <button onClick={() => setFiltro(f => ({ ...f, [k]: f[k].filter(x => x !== val) }))} aria-label="Tirar filtro" style={{ border:"none", background:P.papel, color:P.roxo2, borderRadius:"50%", width:18, height:18, cursor:"pointer", fontSize:10, lineHeight:1 }}>✕</button>
                 </span>))}
               {filtroAberto && (() => {
-                const chip = (k, v, t, cor) => { const on = filtro[k] === v;
-                  return <button key={v} onClick={() => setFiltro(f => ({ ...f, [k]: on ? "" : v }))} aria-pressed={on} style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:999, padding:"5px 12px",
+                const chip = (k, v, t, cor) => { const on = filtro[k].includes(v);
+                  return <button key={v} onClick={() => setFiltro(f => ({ ...f, [k]: on ? f[k].filter(x => x !== v) : [...f[k], v] }))} aria-pressed={on} style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:999, padding:"5px 12px",
                     border:`1px solid ${on ? P.roxo2 : P.linha}`, background: on ? P.roxo2 : P.papel, color: on ? "#fff" : P.tinta, fontFamily:FONT, fontSize:12, fontWeight:700, cursor:"pointer" }}>
                     {cor && <i style={{ width:8, height:8, borderRadius:"50%", background: on ? "#fff" : cor }}/>}{t}</button>; };
                 const grupo = (titulo, itens) => !itens.length ? null : (
@@ -4659,7 +4656,7 @@ function FinanceiroApp({ senha, sair }) {
                   {grupo("Status", [chip("status", "pago", "Pago", P.verde), chip("status", "nao_pago", "Não pago", P.vermelho)])}
                   <div style={{ display:"flex", alignItems:"center", gap:10, borderTop:`1px solid ${P.linha}`, paddingTop:9, fontSize:12 }}>
                     <span style={{ color:P.suave }}>{filtrando ? `${achados.length} lançamento${achados.length !== 1 ? "s" : ""} encontrado${achados.length !== 1 ? "s" : ""}` : "Escolha uma ou mais opções"}</span>
-                    {filtrando && <button onClick={() => setFiltro({ forma:"", categoria:"", status:"" })} style={{ border:"none", background:"none", color:P.roxo2, fontFamily:FONT, fontWeight:800, cursor:"pointer" }}>Limpar</button>}
+                    {filtrando && <button onClick={() => setFiltro(FILTRO0)} style={{ border:"none", background:"none", color:P.roxo2, fontFamily:FONT, fontWeight:800, cursor:"pointer" }}>Limpar</button>}
                     <Btn primary style={{ marginLeft:"auto", padding:"6px 14px" }} onClick={() => setFiltroAberto(false)}>Pronto</Btn></div>
                 </div>; })()}
               {filtrando && <>
@@ -4668,7 +4665,7 @@ function FinanceiroApp({ senha, sair }) {
                   {saiu.length > 0 && <> · saiu <b style={{ color:P.vermelho }}>{brl(soma(saiu))}</b>{aberto > 0 && <> (falta pagar {brl(aberto)})</>}</>}
                   {entrou.length > 0 && <> · entrou <b style={{ color:P.verde }}>{brl(soma(entrou))}</b></>}
                 </span>
-                <button onClick={() => setFiltro({ forma:"", categoria:"", status:"" })} style={{ marginLeft:"auto", border:"none", background:P.roxo, color:"#fff",
+                <button onClick={() => setFiltro(FILTRO0)} style={{ marginLeft:"auto", border:"none", background:P.roxo, color:"#fff",
                   borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>✕ Limpar filtro</button>
               </>}
             </div>
