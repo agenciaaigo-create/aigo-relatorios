@@ -2990,7 +2990,7 @@ function ConferirFatura({ faturas, rows, inicial, onSalvarFatura, onLancar, onTr
   return (
     <Janela titulo="🧾 Conferir fatura" onFechar={onFechar} largura={760}>
       {faturas.length > 1 && <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
-        {faturas.map(x => <button key={x.id} onClick={() => setQual(x.id)} style={{ ...botaoCab(x.id === f.id) }}>{x.cartao}</button>)}</div>}
+        {faturas.map(x => <button key={x.id} onClick={() => setQual(x.id)} style={{ ...botaoCab(x.id === f.id) }}>{x.concluida ? "✅ " : ""}{x.cartao}</button>)}</div>}
       <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginBottom:10 }}>
         <b style={{ fontSize:15 }}>Fatura {f.cartao} · {nomeMes(f.mes)}</b>
         <span style={{ fontSize:11.5, color:P.suave }}>{f.itens.length} compras · 🏢 Empresa + 🏠 Pessoal juntos · pela data da compra, como no PDF</span></div>
@@ -3034,10 +3034,17 @@ function ConferirFatura({ faturas, rows, inicial, onSalvarFatura, onLancar, onTr
       {sobra.length > 0 && <details style={{ marginTop:12, fontSize:12 }}>
         <summary style={{ cursor:"pointer", fontWeight:700, color:P.roxo2 }}>{sobra.length} lançamento{sobra.length > 1 ? "s" : ""} com {f.cartao} em {nomeMes(f.mes)} que não {sobra.length > 1 ? "estão" : "está"} nesta fatura ({brl(sobra.reduce((t, r) => t + r.valor, 0))})</summary>
         <div style={{ color:P.suave, margin:"6px 0" }}>Pode ser débito, Pix ou outra conta com a mesma forma de pagamento — ou algo lançado a mais. Confira.</div>
-        {sobra.map(r => <div key={r.id} style={{ display:"flex", gap:10, padding:"4px 0", borderTop:`1px solid ${P.linha}` }}>
-          <span style={{ width:40, color:P.suave }}>{dataReal(r) ? dataBR(dataReal(r)).slice(0, 5) : ""}</span><span style={{ flex:1 }}>{r.descricao}</span><b>{brl(r.valor)}</b>{chipLado(r)}</div>)}
+        {sobra.map(r => <div key={r.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"4px 0", borderTop:`1px solid ${P.linha}` }}>
+          <span style={{ width:40, color:P.suave }}>{dataReal(r) ? dataBR(dataReal(r)).slice(0, 5) : ""}</span><span style={{ flex:1, minWidth:0, overflowWrap:"anywhere" }}>{r.descricao}</span><b style={{ whiteSpace:"nowrap" }}>{brl(r.valor)}</b>{chipLado(r)}
+          <button onClick={() => onSalvarFatura(f.id, { ...f, itens:[...f.itens, itemFat(r)], ok:[...ok, f.itens.length] })} title="Esse gasto aparece na fatura: entra na conferência (já marcado ✓)"
+            style={{ border:`1px solid ${P.roxo2}`, background:P.papel, color:P.roxo2, borderRadius:8, padding:"3px 8px", fontFamily:FONT, fontSize:11, fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>+ É desta fatura</button></div>)}
       </details>}
-      <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:12, fontSize:11.5, color:P.suave }}>
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:14, flexWrap:"wrap" }}>
+        {f.concluida && <span style={{ fontSize:12.5, color:P.verde, fontWeight:800 }}>✅ Conferência concluída</span>}
+        <Btn primary style={{ marginLeft:"auto" }} onClick={() => { onSalvarFatura(f.id, { ...f, concluida:true, ok: f.itens.map((_, i) => i) }); onFechar(); }}>
+          ✓ Concluir conferência</Btn>
+      </div>
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:10, fontSize:11.5, color:P.suave }}>
         <span>Clique na linha para marcar ✓ (fica salvo). Clique em 🏢/🏠 para trocar o lado.</span>
         <button onClick={() => { if (window.confirm(`Apagar a conferência da fatura ${f.cartao}? (os lançamentos ficam)`)) { onSalvarFatura(f.id, { ...f, apagado:true }); if (faturas.length <= 1) onFechar(); } }}
           style={{ marginLeft:"auto", border:"none", background:"none", color:P.vermelho, fontFamily:FONT, fontSize:11.5, cursor:"pointer" }}>apagar conferência</button>
@@ -4733,7 +4740,8 @@ function FinanceiroApp({ senha, sair }) {
               {(() => { const fatsMes = Object.entries(faturas).filter(([, f]) => !f.apagado && f.mes === mes && f.itens?.length).map(([id, f]) => ({ id, ...f }));
                 return <>{fatsMes.length > 0 && <button onClick={() => setVerFatura(fatsMes[0].id)} title="Compara o PDF da fatura com o que está lançado (Empresa e Pessoal)"
                   style={{ border:`1px solid ${P.roxo2}`, background:P.papel, color:P.roxo2, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>
-                  🧾 Conferir fatura{fatsMes.length > 1 ? `s (${fatsMes.length})` : ` ${fatsMes[0].cartao}`}</button>}
+                  {fatsMes.length > 1 ? `🧾 Conferir faturas (${fatsMes.filter(f => f.concluida).length}/${fatsMes.length} ✅)`
+                    : fatsMes[0].concluida ? `✅ Fatura ${fatsMes[0].cartao} conferida` : `🧾 Conferir fatura ${fatsMes[0].cartao}`}</button>}
                 {verFatura && fatsMes.length > 0 && <ConferirFatura faturas={fatsMes} rows={rows} inicial={verFatura} onSalvarFatura={salvarFatura} onFechar={() => setVerFatura(null)}
                   onLancar={it => { const r = marcar(normalize({ ...it, id:uid() })); setRows(rs => sortRows([...rs, r])); setMsg(`✅ Lançado: ${r.descricao} · ${brl(r.valor)} (${espacoDe(r.secao) === "pessoal" ? "🏠 Pessoal" : "🏢 Empresa"})`); }}
                   onTrocarLado={(id, lado) => setRows(rs => rs.map(x => x.id === id ? marcar(trocarLado(x, lado)) : x))}/>}</>; })()}
