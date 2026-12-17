@@ -34,6 +34,8 @@ PDF DE FATURA DE CARTÃO / EXTRATO EM PDF:
 - Leia TODAS as páginas do PDF.
 - Em fatura de cartão: cada compra é um lançamento. "data" = data de VENCIMENTO da fatura (todas as compras vão para o mês da fatura) e "compra" = a data real da compra (AAAA-MM-DD). "forma" = o cartão/banco da fatura. "status" = "pago" se o vencimento já passou, senão "nao_pago". Compra parcelada: "info" = a parcela ("3/10").
 - Ignore pagamento de fatura, saldo anterior, créditos, estornos, encargos de resumo, limites e totais.
+- Em fatura de cartão, preencha também "fatura": "cartao" = o mesmo valor de "forma" das compras, "total" = o VALOR TOTAL DESTA FATURA impresso no PDF (o "total a pagar" / "valor da fatura", não o limite nem o pagamento mínimo), "vencimento" = data de vencimento (AAAA-MM-DD).
+- Se não for fatura de cartão: "fatura" = {"cartao":"","total":0,"vencimento":""}.
 - Em extrato bancário em PDF: um lançamento por linha (entradas são "receita"), "compra" = string vazia. Ignore linhas de saldo.
 
 Fora da planilha (comprovantes/extratos), classifique:
@@ -59,7 +61,7 @@ Regras:
 - Não duplique o mesmo lançamento que aparecer em mais de um print.
 
 Responda APENAS com JSON válido, sem markdown:
-{"lancamentos":[{"secao":"","data":"","descricao":"","valor":0,"forma":"","status":"","info":"","compra":"","classeCasa":"","classeExtra":"","categoria":""}]}`;
+{"fatura":{"cartao":"","total":0,"vencimento":""},"lancamentos":[{"secao":"","data":"","descricao":"","valor":0,"forma":"","status":"","info":"","compra":"","classeCasa":"","classeExtra":"","categoria":""}]}`;
 }
 
 function buildPrompt({ hoje, mesAberto, clientes, opcoes = {} }) {
@@ -88,6 +90,8 @@ PDF DE FATURA DE CARTÃO / EXTRATO EM PDF:
 - Leia TODAS as páginas do PDF.
 - Em fatura de cartão: cada compra é um lançamento. "data" = data de VENCIMENTO da fatura (todas as compras vão para o mês da fatura) e "compra" = a data real da compra (AAAA-MM-DD). "forma" = o cartão/banco da fatura. "status" = "pago" se o vencimento já passou, senão "nao_pago". Compra parcelada: "info" = a parcela ("3/10").
 - Ignore pagamento de fatura, saldo anterior, créditos, estornos, encargos de resumo, limites e totais.
+- Em fatura de cartão, preencha também "fatura": "cartao" = o mesmo valor de "forma" das compras, "total" = o VALOR TOTAL DESTA FATURA impresso no PDF (o "total a pagar" / "valor da fatura", não o limite nem o pagamento mínimo), "vencimento" = data de vencimento (AAAA-MM-DD).
+- Se não for fatura de cartão: "fatura" = {"cartao":"","total":0,"vencimento":""}.
 - Em extrato bancário em PDF: um lançamento por linha (entradas são "receita"), "compra" = string vazia. Ignore linhas de saldo.
 
 Classifique cada lançamento em uma "secao":
@@ -115,7 +119,7 @@ Regras:
 - Não duplique o mesmo lançamento que aparecer em mais de um print.
 
 Responda APENAS com JSON válido, sem markdown:
-{"lancamentos":[{"secao":"","data":"","descricao":"","valor":0,"forma":"","status":"","info":"","compra":"","categoria":"","servico":"","tipo":""}]}`;
+{"fatura":{"cartao":"","total":0,"vencimento":""},"lancamentos":[{"secao":"","data":"","descricao":"","valor":0,"forma":"","status":"","info":"","compra":"","categoria":"","servico":"","tipo":""}]}`;
 }
 
 // formato exigido da resposta (structured outputs): a IA não consegue devolver JSON quebrado
@@ -123,6 +127,13 @@ const CAMPOS = ["secao", "data", "descricao", "forma", "status", "info", "compra
 const SCHEMA = {
   type: "object",
   properties: {
+    // vem antes dos lançamentos: se a resposta for cortada no fim, o total da fatura já chegou
+    fatura: {
+      type: "object",
+      properties: { cartao: { type: "string" }, total: { type: "number" }, vencimento: { type: "string" } },
+      required: ["cartao", "total", "vencimento"],
+      additionalProperties: false,
+    },
     lancamentos: {
       type: "array",
       items: {
@@ -133,9 +144,11 @@ const SCHEMA = {
       },
     },
   },
-  required: ["lancamentos"],
+  required: ["fatura", "lancamentos"],
   additionalProperties: false,
 };
+const faturaDe = f => f && typeof f === "object" && Number(f.total) > 0 && String(f.cartao || "").trim()
+  ? { cartao: String(f.cartao).trim().slice(0, 40), total: Math.round(Number(f.total) * 100) / 100, vencimento: /^\d{4}-\d{2}-\d{2}$/.test(f.vencimento || "") ? f.vencimento : "" } : null;
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -203,19 +216,19 @@ export default async function handler(req, res) {
     if (json.stop_reason === "max_tokens") {
       // cortou no meio: aproveita os lançamentos que vieram completos
       const corte = raw.lastIndexOf("}");
-      let parte = [];
+      let parte = [], fat = null;
       for (let i = corte; i > 0; i = raw.lastIndexOf("}", i - 1)) {
-        try { parte = JSON.parse(raw.slice(raw.indexOf("{"), i + 1) + "]}").lancamentos || []; break; } catch {}
+        try { const o = JSON.parse(raw.slice(raw.indexOf("{"), i + 1) + "]}"); parte = o.lancamentos || []; fat = o.fatura; break; } catch {}
       }
       if (!parte.length) return res.status(502).json({ error: "Tinha lançamentos demais para ler de uma vez. Envie menos páginas/prints por vez." });
-      return res.status(200).json({ lancamentos: parte, parcial: true });
+      return res.status(200).json({ lancamentos: parte, fatura: faturaDe(fat), parcial: true });
     }
     const match = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
     const clean = (match ? match[1] : raw).trim();
     const start = clean.indexOf("{");
     const end = clean.lastIndexOf("}");
     const parsed = JSON.parse(clean.slice(start, end + 1));
-    return res.status(200).json({ lancamentos: parsed.lancamentos || [] });
+    return res.status(200).json({ lancamentos: parsed.lancamentos || [], fatura: faturaDe(parsed.fatura) });
   } catch (e) {
     return res.status(502).json({ error: "Não consegui interpretar a resposta da IA: " + String(e) });
   }
