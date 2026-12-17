@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, createContext, useContext } from "react";
+import { useState, useEffect, useRef, useMemo, createContext, useContext, Fragment } from "react";
 
 // Ocultar valores (como no app do banco): "R$ -------" no lugar dos números
 const OcultarCtx = createContext(false);
@@ -305,6 +305,8 @@ body{background:${P.bg}}
 @media (min-width:900px){.fin-carrossel-trilho{grid-auto-columns:calc(50% - 22px)}}
 @media (min-width:1200px){.fin-carrossel-trilho{grid-auto-columns:calc((100% - 20px) / 3)}.fin-carrossel-pontos{display:none!important}}
 .fin-seta-car{border:1px solid ${P.lilas};background:${P.papel};color:${P.roxo};border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:15px;line-height:1;padding:0}
+.fin-fat-lado{width:96px}
+@media (max-width:560px){.fin-fat-txt{display:none}.fin-fat-lado{width:auto}}
 .fin-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
 @media (min-width:1200px){.fin-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.fin-kpis.fin-kpis5{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (max-width:560px){.fin-kpis{grid-template-columns:1fr}}
@@ -2935,10 +2937,118 @@ function TabelaInvest({ itens, onSalvar, onApagar, onEditar }) {
 }
 
 // Janelinha para criar/editar um investimento
-function Janela({ titulo, children, onFechar }) {
+// 🧾 Conferir fatura: compara o que a IA leu no PDF (lista + total) com o que está lançado (Empresa e Pessoal juntos)
+const CHAVE_FAT = (cartao, mes) => `${cartao}|${mes}`;
+const itemFat = r => { const { id, upd, disp, ord, auto, repetido, repOk, ...resto } = r; return resto; };
+// junta cada compra do PDF com um lançamento do site (cada lançamento só serve para uma compra)
+function casarFatura(f, rows) {
+  const vizinhos = rows.filter(r => r.secao !== "receita" && Math.abs(mesNum(r.mes) - mesNum(f.mes)) <= 1);
+  const usados = new Set();
+  const mesmoValor = (a, b) => Math.abs((+a.valor || 0) - (+b.valor || 0)) < 0.005;
+  const passos = [
+    (it, r) => dataReal(r) && dataReal(r) === dataReal(it) && pareceMesma(r.descricao, it.descricao),
+    (it, r) => pareceMesma(r.descricao, it.descricao) && dataReal(r) && dataReal(it) && Math.abs(diaAbs(r) - diaAbs(it)) <= 3,
+    (it, r) => dataReal(r) && dataReal(r) === dataReal(it),
+    (it, r) => r.mes === f.mes && pareceMesma(r.descricao, it.descricao),
+    (it, r) => r.mes === f.mes && r.forma === f.cartao && (!parcelaDe(it) || parcelaDe(r)?.n === parcelaDe(it).n),
+  ];
+  const par = f.itens.map(() => null);
+  for (const teste of passos) f.itens.forEach((it, i) => {
+    if (par[i]) return;
+    const r = vizinhos.find(r => !usados.has(r.id) && mesmoValor(r, it) && teste(it, r));
+    if (r) { usados.add(r.id); par[i] = r; }
+  });
+  const sobra = rows.filter(r => r.secao !== "receita" && r.mes === f.mes && r.forma === f.cartao && !usados.has(r.id) && (r.descricao || r.valor));
+  return { par, sobra };
+}
+function ConferirFatura({ faturas, rows, inicial, onSalvarFatura, onLancar, onTrocarLado, onFechar }) {
+  const [qual, setQual] = useState(inicial || faturas[0]?.id);
+  const f = faturas.find(x => x.id === qual) || faturas[0];
+  if (!f) return null;
+  const { par, sobra } = casarFatura(f, rows);
+  const ok = new Set(f.ok || []);
+  const somaItens = f.itens.reduce((t, x) => t + (+x.valor || 0), 0);
+  const total = f.total || somaItens;
+  const lancado = par.reduce((t, r) => t + (r ? +r.valor || 0 : 0), 0);
+  const dif = Math.round((total - lancado) * 100) / 100;
+  const faltam = f.itens.map((it, i) => ({ it, i })).filter(({ i }) => !par[i]);
+  const nOk = f.itens.filter((_, i) => ok.has(i)).length;
+  const faltaConf = f.itens.reduce((t, x, i) => t + (ok.has(i) ? 0 : +x.valor || 0), 0);
+  const porLado = l => par.reduce((t, r) => t + (r && espacoDe(r.secao) === l ? +r.valor || 0 : 0), 0);
+  const marcar = i => onSalvarFatura(f.id, { ...f, ok: ok.has(i) ? [...ok].filter(x => x !== i) : [...ok, i] });
+  const iguais = it => f.itens.filter(x => Math.abs(x.valor - it.valor) < 0.005 && dataReal(x) === dataReal(it) && soLetras(x.descricao) === soLetras(it.descricao)).length;
+  const nomeMes = m => MESES[+m.slice(5) - 1].toLowerCase();
+  const grupoDe = it => { const d = dataReal(it).slice(0, 7) || f.mes; return d < f.mes ? d : f.mes; };
+  const bateu = Math.abs(dif) < 0.01;
+  const k = { fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" };
+  const chipLado = (r, it) => { const l = espacoDe((r || it).secao), emp = l === "empresa";
+    return <button onClick={e => { e.stopPropagation(); if (r) onTrocarLado(r.id, emp ? "pessoal" : "empresa"); }} disabled={!r}
+      title={r ? "Clique para trocar Empresa ⇄ Pessoal" : ""} style={{ border:"none", borderRadius:999, padding:"2px 8px", fontFamily:FONT, fontSize:11, fontWeight:700,
+        cursor: r ? "pointer" : "default", whiteSpace:"nowrap", background: emp ? "#EEE9FB" : "#FCE9F1", color: emp ? P.roxo : "#A3245F", opacity: r ? 1 : .6 }}>
+      {emp ? "🏢" : "🏠"}<span className="fin-fat-txt"> {emp ? "Empresa" : "Pessoal"}</span></button>; };
+  let grupoAnt = null;
+  return (
+    <Janela titulo="🧾 Conferir fatura" onFechar={onFechar} largura={760}>
+      {faturas.length > 1 && <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
+        {faturas.map(x => <button key={x.id} onClick={() => setQual(x.id)} style={{ ...botaoCab(x.id === f.id) }}>{x.cartao}</button>)}</div>}
+      <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginBottom:10 }}>
+        <b style={{ fontSize:15 }}>Fatura {f.cartao} · {nomeMes(f.mes)}</b>
+        <span style={{ fontSize:11.5, color:P.suave }}>{f.itens.length} compras · 🏢 Empresa + 🏠 Pessoal juntos · pela data da compra, como no PDF</span></div>
+      <div style={{ borderRadius:14, padding:"12px 14px", display:"flex", gap:14, flexWrap:"wrap", alignItems:"center",
+        background: bateu ? "#E9F7EE" : "#FFF4E0", border:`1.5px solid ${bateu ? "#BFE3CB" : "#F2C26B"}` }}>
+        <div style={{ flex:"1 1 150px" }}><div style={k}>{f.total ? "Total no PDF" : "Soma do PDF"}</div><div style={{ fontSize:18, fontWeight:900 }}>{brl(total)}</div></div>
+        <div style={{ flex:"1 1 150px" }}><div style={k}>Lançado no site</div><div style={{ fontSize:18, fontWeight:900 }}>{brl(lancado)}</div>
+          <div style={{ fontSize:10.5, color:P.suave }}>🏢 {brl(porLado("empresa"))} + 🏠 {brl(porLado("pessoal"))}</div></div>
+        <div style={{ flex:"1 1 150px" }}><div style={k}>Diferença</div>
+          <div style={{ fontSize:18, fontWeight:900, color: bateu ? P.verde : P.vermelho }}>{bateu ? "✅ bateu!" : dif > 0 ? `faltam ${brl(dif)}` : `sobram ${brl(-dif)}`}</div></div>
+      </div>
+      {!bateu && <div style={{ fontSize:11.5, color:"#8A5A00", marginTop:6, lineHeight:1.5 }}>
+        {faltam.length > 0 && <>⚠️ {faltam.length} compra{faltam.length > 1 ? "s" : ""} do PDF não {faltam.length > 1 ? "estão lançadas" : "está lançada"} ({brl(faltam.reduce((t, x) => t + x.it.valor, 0))}) — em amarelo na lista. </>}
+        {f.total > 0 && Math.abs(f.total - somaItens) >= 0.01 && <>A IA leu {brl(somaItens)} em compras e o total do PDF é {brl(f.total)}: a diferença pode ser juros, anuidade, IOF, estorno ou alguma compra que a IA não viu.</>}
+      </div>}
+      <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, color:P.suave, margin:"12px 0 4px" }}>
+        <span>Conferidos: <b style={{ color:P.verde }}>{nOk} de {f.itens.length}</b></span><span>falta conferir {brl(faltaConf)}</span></div>
+      <div style={{ height:7, background:P.lilasClaro, borderRadius:6, overflow:"hidden", marginBottom:10 }}>
+        <div style={{ height:"100%", width:`${f.itens.length ? nOk / f.itens.length * 100 : 0}%`, background:P.verde, transition:"width .2s" }}/></div>
+      <div style={{ border:`1px solid ${P.linha}`, borderRadius:12, overflow:"hidden" }}>
+        {f.itens.map((it, i) => ({ it, i })).sort((a, b) => (dataReal(a.it) || f.mes + "-99").localeCompare(dataReal(b.it) || f.mes + "-99") || a.i - b.i).map(({ it, i }) => {
+          const r = par[i], g = grupoDe(it), cab = g !== grupoAnt; grupoAnt = g; const feito = ok.has(i), n = iguais(it);
+          return <Fragment key={i}>
+            {cab && <div style={{ background:"#F7F4FD", padding:"6px 12px", fontSize:11, fontWeight:800, color:P.suave }}>
+              {g < f.mes ? `Compras de ${nomeMes(g)} (entram na fatura de ${nomeMes(f.mes)})` : `Compras de ${nomeMes(g)}`}</div>}
+            <div onClick={() => marcar(i)} title="Clique para marcar como conferido" style={{ display:"flex", alignItems:"center", gap:10, padding:"7px 12px", fontSize:12.5, cursor:"pointer",
+              borderTop:`1px solid ${P.linha}`, background: r ? (feito ? "#FAFCFA" : P.papel) : "#FFF8E6", color: feito ? P.suave : P.tinta }}>
+              <span style={{ width:18, height:18, borderRadius:5, flex:"0 0 auto", border:`1.5px solid ${feito ? P.verde : P.lilas}`, background: feito ? P.verde : "transparent",
+                color:"#fff", fontSize:12, display:"flex", alignItems:"center", justifyContent:"center" }}>{feito ? "✓" : ""}</span>
+              <span style={{ width:40, flex:"0 0 auto", color:P.suave }}>{dataReal(it) ? dataBR(dataReal(it)).slice(0, 5) : ""}</span>
+              <span style={{ flex:1, minWidth:0, overflowWrap:"anywhere" }}>{it.descricao}
+                {it.info ? <span style={{ color:P.suave, fontSize:11 }}> · {it.info}</span> : null}
+                {n > 1 && <span style={{ marginLeft:6, fontSize:10.5, fontWeight:800, padding:"1px 6px", borderRadius:6, background:"#FFE3E3", color:P.vermelho }}>{n} iguais no PDF</span>}
+                {!r && <span style={{ marginLeft:6, fontSize:10.5, fontWeight:800, color:"#8A5A00" }}>⚠️ não lançado</span>}</span>
+              <b style={{ textAlign:"right", flex:"0 0 auto", whiteSpace:"nowrap" }}>{brl(it.valor)}</b>
+              <span className="fin-fat-lado" style={{ flex:"0 0 auto", display:"flex", justifyContent:"flex-end" }}>
+                {r ? chipLado(r) : <button onClick={e => { e.stopPropagation(); onLancar(it); }} style={{ border:"none", background:P.roxo, color:"#fff", borderRadius:8,
+                  padding:"4px 10px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>+ Lançar</button>}</span>
+            </div></Fragment>; })}
+      </div>
+      {sobra.length > 0 && <details style={{ marginTop:12, fontSize:12 }}>
+        <summary style={{ cursor:"pointer", fontWeight:700, color:P.roxo2 }}>{sobra.length} lançamento{sobra.length > 1 ? "s" : ""} com {f.cartao} em {nomeMes(f.mes)} que não {sobra.length > 1 ? "estão" : "está"} nesta fatura ({brl(sobra.reduce((t, r) => t + r.valor, 0))})</summary>
+        <div style={{ color:P.suave, margin:"6px 0" }}>Pode ser débito, Pix ou outra conta com a mesma forma de pagamento — ou algo lançado a mais. Confira.</div>
+        {sobra.map(r => <div key={r.id} style={{ display:"flex", gap:10, padding:"4px 0", borderTop:`1px solid ${P.linha}` }}>
+          <span style={{ width:40, color:P.suave }}>{dataReal(r) ? dataBR(dataReal(r)).slice(0, 5) : ""}</span><span style={{ flex:1 }}>{r.descricao}</span><b>{brl(r.valor)}</b>{chipLado(r)}</div>)}
+      </details>}
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:12, fontSize:11.5, color:P.suave }}>
+        <span>Clique na linha para marcar ✓ (fica salvo). Clique em 🏢/🏠 para trocar o lado.</span>
+        <button onClick={() => { if (window.confirm(`Apagar a conferência da fatura ${f.cartao}? (os lançamentos ficam)`)) { onSalvarFatura(f.id, { ...f, apagado:true }); if (faturas.length <= 1) onFechar(); } }}
+          style={{ marginLeft:"auto", border:"none", background:"none", color:P.vermelho, fontFamily:FONT, fontSize:11.5, cursor:"pointer" }}>apagar conferência</button>
+      </div>
+    </Janela>);
+}
+
+function Janela({ titulo, children, onFechar, largura = 460 }) {
   return (
     <div onClick={onFechar} style={{ position:"fixed", inset:0, background:"rgba(42,33,64,.35)", zIndex:40, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-label={titulo} style={{ background:P.papel, borderRadius:16, width:"min(460px, 100%)", maxHeight:"90vh", overflowY:"auto",
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-label={titulo} style={{ background:P.papel, borderRadius:16, width:`min(${largura}px, 100%)`, maxHeight:"90vh", overflowY:"auto",
         boxShadow:"0 18px 40px rgba(59,28,126,.28)", fontFamily:FONT, padding:"16px 18px" }}>
         <div style={{ display:"flex", alignItems:"center", marginBottom:12 }}><b style={{ fontSize:15, color:P.roxo }}>{titulo}</b>
           <button onClick={onFechar} style={{ marginLeft:"auto", border:"none", background:"none", color:P.suave, fontFamily:FONT, fontSize:12, fontWeight:700, cursor:"pointer" }}>✕ fechar</button></div>
@@ -3877,6 +3987,9 @@ function FinanceiroApp({ senha, sair }) {
   // 👥 clientes (aba Geral) — sincronizam pela nuvem
   const [clientes, setClientes] = useState(() => lerJSON("aigo-fin-clientes", {}));
   useEffect(() => { try { localStorage.setItem("aigo-fin-clientes", JSON.stringify(clientes)); } catch {} }, [clientes]);
+  // 🧾 faturas lidas pela IA (para conferir): { "Sicoob|2026-12": { cartao, mes, total, itens, ok, upd } }
+  const [faturas, setFaturas] = useState(() => lerJSON("aigo-fin-faturas", {}));
+  useEffect(() => { try { localStorage.setItem("aigo-fin-faturas", JSON.stringify(faturas)); } catch {} }, [faturas]);
   const servicosClientes = Object.entries(clientes).filter(([k, c]) => !k.startsWith("_") && !c.apagado && c.servico).map(([, c]) => ({ secao:"receita", servico:c.servico }));
   atualizarCatExtra([...rows, ...review, ...servicosClientes]);   // categorias e opções criadas (vêm dos lançamentos e clientes)
   // 🎨 cores escolhidas (sincronizam pela nuvem)
@@ -3940,8 +4053,8 @@ function FinanceiroApp({ senha, sair }) {
   useEffect(() => { try { localStorage.setItem(APAG_KEY, JSON.stringify(apagados)); } catch {} }, [apagados]);
 
   // ── Nuvem: manda o que este aparelho tem e recebe tudo já juntado com os outros aparelhos ──
-  const atual = useRef({ rows, apagados, cores, clientes, invest });
-  atual.current = { rows, apagados, cores, clientes, invest };
+  const atual = useRef({ rows, apagados, cores, clientes, invest, faturas });
+  atual.current = { rows, apagados, cores, clientes, invest, faturas };
   const sync = useRef({ rodando:false, pendente:false });
   async function sincronizar() {
     if (sync.current.rodando) { sync.current.pendente = true; return; }
@@ -3951,13 +4064,13 @@ function FinanceiroApp({ senha, sair }) {
       const enviado = atual.current;
       const resp = await fetch("/api/fin-dados", {
         method:"POST", headers:{ "Content-Type":"application/json", "x-fin-senha": senha },
-        body: JSON.stringify({ rows: enviado.rows, apagados: enviado.apagados, cores: enviado.cores, clientes: enviado.clientes, invest: enviado.invest }),
+        body: JSON.stringify({ rows: enviado.rows, apagados: enviado.apagados, cores: enviado.cores, clientes: enviado.clientes, invest: enviado.invest, faturas: enviado.faturas }),
       });
       if (resp.status === 401) { sair(); return; }
       const out = await resp.json().catch(() => ({}));
       if (resp.status === 503 && out.semNuvem) { setNuvem({ estado:"sem", quando:null }); return; }
       if (!resp.ok) throw new Error(out.error || `HTTP ${resp.status}`);
-      if (atual.current.rows !== enviado.rows || atual.current.apagados !== enviado.apagados || atual.current.cores !== enviado.cores || atual.current.clientes !== enviado.clientes || atual.current.invest !== enviado.invest) {
+      if (atual.current.rows !== enviado.rows || atual.current.apagados !== enviado.apagados || atual.current.cores !== enviado.cores || atual.current.clientes !== enviado.clientes || atual.current.invest !== enviado.invest || atual.current.faturas !== enviado.faturas) {
         sync.current.pendente = true;          // mudou algo enquanto enviava: manda de novo antes de aplicar
       } else {
         const daNuvem = (out.rows || []).map(normalize);
@@ -3966,6 +4079,7 @@ function FinanceiroApp({ senha, sair }) {
         if (out.cores && typeof out.cores === "object" && JSON.stringify(out.cores) !== JSON.stringify(enviado.cores)) setCores(out.cores);
         if (out.clientes && typeof out.clientes === "object" && JSON.stringify(out.clientes) !== JSON.stringify(enviado.clientes)) setClientes(out.clientes);
         if (out.invest && typeof out.invest === "object" && JSON.stringify(out.invest) !== JSON.stringify(enviado.invest)) setInvest(out.invest);
+        if (out.faturas && typeof out.faturas === "object" && JSON.stringify(out.faturas) !== JSON.stringify(enviado.faturas)) setFaturas(out.faturas);
       }
       setNuvem({ estado:"ok", quando:new Date() });
     } catch {
@@ -3976,7 +4090,7 @@ function FinanceiroApp({ senha, sair }) {
     }
   }
   // depois de cada alteração (espera 1 segundo sem mexer)
-  useEffect(() => { const t = setTimeout(sincronizar, 1000); return () => clearTimeout(t); }, [rows, apagados, cores, clientes, invest]);
+  useEffect(() => { const t = setTimeout(sincronizar, 1000); return () => clearTimeout(t); }, [rows, apagados, cores, clientes, invest, faturas]);
   // a cada 15 segundos e ao voltar para a aba, para receber o que foi lançado no outro aparelho
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === "visible") sincronizar(); }, 15000);
@@ -4076,6 +4190,26 @@ function FinanceiroApp({ senha, sair }) {
     setDesfazer(null); setMsg(`↩ Voltou: ${d.txt}`);
   };
   const nomeDe = r => `"${r.descricao || brl(r.valor)}"`;
+  // 🧾 guarda a fatura lida (lista + total) para a conferência; o mesmo PDF de novo substitui, outra parte da fatura soma
+  const [verFatura, setVerFatura] = useState(null);
+  const maisComum = l => { const c = {}; l.forEach(x => { if (x) c[x] = (c[x] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || ""; };
+  function guardarFatura(fat, itens) {
+    const compras = itens.filter(r => r.secao !== "receita" && r.valor > 0);
+    if (!compras.length) return "";
+    const cartao = maisComum(compras.map(r => r.forma)) || fat.cartao, mesF = (fat.vencimento || "").slice(0, 7) || maisComum(compras.map(r => r.mes));
+    const id = CHAVE_FAT(cartao, mesF), velho = faturas[id] && !faturas[id].apagado ? faturas[id] : null;
+    const novos = compras.map(itemFat);
+    let lista = novos, ok = [];
+    if (velho && !(fat.total && Math.abs(fat.total - velho.total) < 0.01)) {   // outra parte da mesma fatura: junta sem repetir
+      const resta = [...velho.itens];
+      lista = [...velho.itens, ...novos.filter(n => { const k = resta.findIndex(v => Math.abs(v.valor - n.valor) < 0.005 && dataReal(v) === dataReal(n) && pareceMesma(v.descricao, n.descricao));
+        if (k >= 0) { resta.splice(k, 1); return false; } return true; })];
+      ok = velho.ok || [];
+    }
+    setFaturas(fs => ({ ...fs, [id]: { cartao, mes:mesF, total: fat.total || velho?.total || 0, vencimento: fat.vencimento || "", itens:lista, ok, upd:Date.now() } }));
+    return ` 🧾 Fatura ${cartao} lida (total ${brl(fat.total)}): depois de salvar, clique em "🧾 Conferir fatura" em cima da tabela.`;
+  }
+  const salvarFatura = (id, f) => { const { id: _, ...resto } = f; setFaturas(fs => ({ ...fs, [id]: { ...resto, upd:Date.now() } })); };
   const remove = id => {
     const r = rows.find(x => x.id === id);
     if ((r.descricao || r.valor) && !window.confirm(`Excluir ${nomeDe(r)}?`)) return;
@@ -4201,9 +4335,10 @@ function FinanceiroApp({ senha, sair }) {
       else {
         const { ficam, tirados, marcados } = tirarJaSalvos(found, [...rows.filter(x => !x.auto), ...review.filter(x => !x.repetido)]);
         setReview(r => [...r, ...marcados]);
+        const fatTxt = out.fatura ? guardarFatura(out.fatura, found) : "";
         setMsg(!ficam.length ? `✅ Os ${found.length} lançamentos desse print já estavam salvos — estão riscados em vermelho para você conferir.`
           : `🔎 ${ficam.length} lançamento${ficam.length > 1 ? "s" : ""} novo${ficam.length > 1 ? "s" : ""} encontrado${ficam.length > 1 ? "s" : ""}.${repetidosTxt(tirados.length)} Confira abaixo e clique em "Salvar lançamentos" (sem isso eles não são salvos).`
-          + (out.parcial ? " ⚠️ O arquivo era grande e a leitura parou antes do fim: confira os últimos lançamentos e envie o resto separado (ex.: só as últimas páginas)." : ""));
+          + (fatTxt || "") + (out.parcial ? " ⚠️ O arquivo era grande e a leitura parou antes do fim: confira os últimos lançamentos e envie o resto separado (ex.: só as últimas páginas)." : ""));
       }
     } catch (e) { setMsg("⚠️ Erro: " + (e.message || String(e))); }
     setReading(false);
@@ -4595,6 +4730,13 @@ function FinanceiroApp({ senha, sair }) {
           const soma = l => l.reduce((t, r) => t + r.valor, 0), aberto = soma(saiu.filter(r => r.status !== "pago"));
           return (
             <div style={{ marginBottom:12, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+              {(() => { const fatsMes = Object.entries(faturas).filter(([, f]) => !f.apagado && f.mes === mes && f.itens?.length).map(([id, f]) => ({ id, ...f }));
+                return <>{fatsMes.length > 0 && <button onClick={() => setVerFatura(fatsMes[0].id)} title="Compara o PDF da fatura com o que está lançado (Empresa e Pessoal)"
+                  style={{ border:`1px solid ${P.roxo2}`, background:P.papel, color:P.roxo2, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>
+                  🧾 Conferir fatura{fatsMes.length > 1 ? `s (${fatsMes.length})` : ` ${fatsMes[0].cartao}`}</button>}
+                {verFatura && fatsMes.length > 0 && <ConferirFatura faturas={fatsMes} rows={rows} inicial={verFatura} onSalvarFatura={salvarFatura} onFechar={() => setVerFatura(null)}
+                  onLancar={it => { const r = marcar(normalize({ ...it, id:uid() })); setRows(rs => sortRows([...rs, r])); setMsg(`✅ Lançado: ${r.descricao} · ${brl(r.valor)} (${espacoDe(r.secao) === "pessoal" ? "🏠 Pessoal" : "🏢 Empresa"})`); }}
+                  onTrocarLado={(id, lado) => setRows(rs => rs.map(x => x.id === id ? marcar(trocarLado(x, lado)) : x))}/>}</>; })()}
               {paresRep.length > 0 && <button onClick={() => setVerRep(paresRep)} title="Mesmo valor em até 10 dias" style={{ border:"1px solid #F2C26B", background:"#FFF4E0", color:"#8A5A00",
                 borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>⚠️ {paresRep.length} possíve{paresRep.length > 1 ? "is" : "l"} repetido{paresRep.length > 1 ? "s" : ""}</button>}
               {verRep && <Janela titulo={`⚠️ Possíveis repetidos · ${MESES[aba]}`} onFechar={() => setVerRep(false)}>

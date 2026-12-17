@@ -8,7 +8,7 @@ import { juntar } from "./_fin-merge.js";
 // Aceita o prefixo escolhido ao conectar o banco na Vercel (KV, STORAGE ou o padrão do Upstash)
 const URL_ = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const ANOS = "fin:anos", APAGADOS = "fin:apagados", CORES = "fin:cores", CLIENTES = "fin:clientes", INVEST = "fin:invest", ano = a => `fin:ano:${a}`;
+const ANOS = "fin:anos", APAGADOS = "fin:apagados", CORES = "fin:cores", CLIENTES = "fin:clientes", INVEST = "fin:invest", FATURAS = "fin:faturas", ano = a => `fin:ano:${a}`;
 
 // Investimentos: { id: {...campos simples, upd, apagado} } (investimentos, movimentações e "_meta"). Vale a versão mais recente.
 const CAMPOS_TXT = ["nome", "instituicao", "tipo", "ticker", "dataBase", "inv", "data", "info", "kind", "mov", "para", "saiu"];
@@ -71,11 +71,31 @@ function juntarClientes(a = {}, b = {}) {
   return out;
 }
 
+// Faturas lidas pela IA (para a conferência): { "Sicoob|2026-12": { cartao, mes, total, vencimento, itens:[...], ok:[índices], upd, apagado } }
+const num = v => Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : 0;
+function juntarFaturas(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [id, v] of Object.entries(b || {})) {
+    if (!v || typeof v !== "object" || typeof id !== "string" || id.length > 80) continue;
+    const itens = (Array.isArray(v.itens) ? v.itens : []).slice(0, 400).map(x => x && typeof x === "object" ? {
+      descricao: txt(x.descricao, 120), valor: num(x.valor), compra: txt(x.compra, 10), dia: Number(x.dia) || 0, mes: txt(x.mes, 7), secao: txt(x.secao, 20),
+      forma: txt(x.forma, 40), status: txt(x.status, 10), info: txt(x.info, 40), categoria: txt(x.categoria, 60), classeCasa: txt(x.classeCasa, 40),
+      classeExtra: txt(x.classeExtra, 40), servico: txt(x.servico, 60) } : null).filter(Boolean);
+    const limpo = { cartao: txt(v.cartao, 40), mes: txt(v.mes, 7), total: num(v.total), vencimento: txt(v.vencimento, 10), itens,
+      ok: (Array.isArray(v.ok) ? v.ok : []).filter(i => Number.isInteger(i) && i >= 0 && i < 400).slice(0, 400), upd: Number(v.upd) || 0, ...(v.apagado ? { apagado: true } : {}) };
+    if (!out[id] || limpo.upd > (Number(out[id].upd) || 0)) out[id] = limpo;
+  }
+  // guarda só as 36 mais recentes
+  const ids = Object.keys(out).sort((x, y) => (out[y].upd || 0) - (out[x].upd || 0));
+  ids.slice(36).forEach(id => delete out[id]);
+  return out;
+}
+
 async function lerTudo() {
-  const [anosTxt, apagTxt, coresTxt, clientesTxt, investTxt] = await redis([["GET", ANOS], ["GET", APAGADOS], ["GET", CORES], ["GET", CLIENTES], ["GET", INVEST]]);
+  const [anosTxt, apagTxt, coresTxt, clientesTxt, investTxt, faturasTxt] = await redis([["GET", ANOS], ["GET", APAGADOS], ["GET", CORES], ["GET", CLIENTES], ["GET", INVEST], ["GET", FATURAS]]);
   const anos = ler(anosTxt) || [];
   const partes = anos.length ? await redis(anos.map(a => ["GET", ano(a)])) : [];
-  return { rows: partes.flatMap(p => ler(p) || []), apagados: ler(apagTxt) || [], cores: ler(coresTxt) || {}, clientes: ler(clientesTxt) || {}, invest: ler(investTxt) || {} };
+  return { rows: partes.flatMap(p => ler(p) || []), apagados: ler(apagTxt) || [], cores: ler(coresTxt) || {}, clientes: ler(clientesTxt) || {}, invest: ler(investTxt) || {}, faturas: ler(faturasTxt) || {} };
 }
 
 async function gravar({ rows, apagados }) {
@@ -105,7 +125,7 @@ export default async function handler(req, res) {
     const corpo = await lerCorpo(req);
     const chegou = { rows: Array.isArray(corpo.rows) ? corpo.rows : [], apagados: Array.isArray(corpo.apagados) ? corpo.apagados : [] };
     const nuvem = await lerTudo();
-    const { cores: coresNuvem, clientes: clientesNuvem, invest: investNuvem, ...dadosNuvem } = nuvem;
+    const { cores: coresNuvem, clientes: clientesNuvem, invest: investNuvem, faturas: faturasNuvem, ...dadosNuvem } = nuvem;
     const junto = juntar(dadosNuvem, chegou);
     if (JSON.stringify(junto) !== JSON.stringify(dadosNuvem)) await gravar(junto);
     const cores = juntarCores(coresNuvem, corpo.cores && typeof corpo.cores === "object" ? corpo.cores : {});
@@ -114,7 +134,9 @@ export default async function handler(req, res) {
     if (JSON.stringify(clientes) !== JSON.stringify(clientesNuvem)) await redis([["SET", CLIENTES, JSON.stringify(clientes)]]);
     const invest = juntarInvest(investNuvem, corpo.invest && typeof corpo.invest === "object" ? corpo.invest : {});
     if (JSON.stringify(invest) !== JSON.stringify(investNuvem)) await redis([["SET", INVEST, JSON.stringify(invest)]]);
-    return res.status(200).json({ ...junto, cores, clientes, invest, quando: Date.now() });
+    const faturas = juntarFaturas(faturasNuvem, corpo.faturas && typeof corpo.faturas === "object" ? corpo.faturas : {});
+    if (JSON.stringify(faturas) !== JSON.stringify(faturasNuvem)) await redis([["SET", FATURAS, JSON.stringify(faturas)]]);
+    return res.status(200).json({ ...junto, cores, clientes, invest, faturas, quando: Date.now() });
   } catch (e) {
     return res.status(502).json({ error: "Falha ao falar com a nuvem: " + (e.message || String(e)) });
   }
