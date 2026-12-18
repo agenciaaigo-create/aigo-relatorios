@@ -3362,18 +3362,19 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
   const todos = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
-  // 🟢 só os ativos: quem teve receita neste mês ou nos 2 anteriores. Cliente sem nenhuma receita ainda (novo) continua aparecendo.
-  const [verTodos, setVerTodos] = useState(false);
-  const { ativos, ultimo } = useMemo(() => {
+  // 🧹 limpeza (uma vez só): sugere tirar da lista quem não tem receita de ai.go há mais de 2 meses. A lista em si não depende das receitas.
+  const [limpeza, setLimpeza] = useState(() => { try { return localStorage.getItem("aigo-fin-cli-limpeza") !== "feita"; } catch { return true; } });
+  const [verParados, setVerParados] = useState(false);
+  const parados = useMemo(() => {
+    if (!limpeza) return [];
     const h = new Date(), d = new Date(h.getFullYear(), h.getMonth() - 2, 1), corte = mesKey(d.getFullYear(), d.getMonth());
-    // receita marcada como Fotografia não é cliente da ai.go: não conta para deixar o cliente ativo
     const ult = {}, tem = new Set();
     rows.forEach(r => { if (r.secao !== "receita" || !r.descricao?.trim() || !r.valor) return; const k = semAcento(r.descricao); tem.add(k);
       if (r.servico === "Fotografia") return; if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
-    return { ultimo: ult, ativos: new Set(todos.filter(c => { const k = semAcento(c.nome), u = ult[k]; return c.servico !== "Fotografia" && (u ? u >= corte : !tem.has(k)); }).map(c => c.id)) };
-  }, [rows, clientes]);
-  const escondidos = todos.length - ativos.size;
-  const lista = verTodos ? todos : todos.filter(c => ativos.has(c.id));
+    return todos.filter(c => { const k = semAcento(c.nome); return tem.has(k) && !(ult[k] >= corte); });
+  }, [rows, clientes, limpeza]);
+  const fimLimpeza = () => { setLimpeza(false); try { localStorage.setItem("aigo-fin-cli-limpeza", "feita"); } catch {} };
+  const lista = todos;
   const meta = clientes._meta?.valor || 0;
   const total = lista.reduce((t, c) => t + (c.valor || 0), 0);
   const pct = meta ? Math.min(100, total / meta * 100) : 0;
@@ -3411,7 +3412,17 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
         <HeadBtn onClick={trazer} title="Cria a lista a partir das receitas de Social Media">↧ Trazer das receitas</HeadBtn>
         <HeadBtn onClick={copiar} disabled={!lista.length}>Copiar</HeadBtn>
       </Cabeca>
-      {vista === "cartoes" ? <CartoesClientes lista={lista} ativos={ativos} ultimo={ultimo} porValor={porValor} total={total} meta={meta} corDe={corDe}
+      {parados.length > 0 && <div style={{ margin:"12px 14px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"10px 14px", fontSize:12.5 }}>
+        <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
+          <span>🧹 <b>{parados.length} cliente{parados.length > 1 ? "s" : ""}</b> da lista não {parados.length > 1 ? "têm" : "tem"} receita de ai.go há mais de 2 meses. Quer tirar da lista?</span>
+          <button onClick={() => setVerParados(x => !x)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:12, fontWeight:700, color:P.roxo2, cursor:"pointer", textDecoration:"underline" }}>{verParados ? "esconder nomes" : "ver quem"}</button>
+          <span style={{ marginLeft:"auto", display:"flex", gap:6 }}>
+            <Btn primary onClick={() => { onApagar(parados.map(c => c.id)); fimLimpeza(); setMsg(`🧹 ${parados.length} clientes tirados da lista.`); }}>Tirar da lista</Btn>
+            <Btn onClick={fimLimpeza}>Deixar todos</Btn></span>
+        </div>
+        {verParados && <div style={{ marginTop:6, fontSize:11.5, color:P.suave }}>{parados.map(c => c.nome || "(sem nome)").join(" · ")}</div>}
+      </div>}
+      {vista === "cartoes" ? <CartoesClientes lista={lista} porValor={porValor} total={total} meta={meta} corDe={corDe}
         onPago={(c, sim) => onSalvar(c.id, { ...c, pago: sim ? mesHoje() : "" })}
         onMeta={() => { setVista("tabela"); setEditMeta(true); }} onEditar={() => setVista("tabela")} onNovo={() => { novo(); setVista("tabela"); }}/> : <>
       <div style={{ padding:"12px 14px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
@@ -3459,12 +3470,6 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
       <button onClick={novo} style={{ width:"100%", textAlign:"left", border:"none", background:P.lilasClaro, color:P.roxo, fontFamily:FONT,
         fontSize:12, fontWeight:700, padding:"8px 14px", cursor:"pointer" }}>+ Adicionar cliente</button>
       </>}
-      {escondidos > 0 && <div style={{ padding:"9px 14px", borderTop:`1px solid ${P.linha}`, fontSize:11.5, color:P.suave, display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
-        {verTodos ? <>Mostrando todos, inclusive {escondidos} escondidos (aparecem mais claros).</>
-          : <>{escondidos} cliente{escondidos > 1 ? "s" : ""} sem receita de ai.go há mais de 2 meses (ou de Fotografia) {escondidos > 1 ? "estão escondidos" : "está escondido"}. Se voltar a pagar, aparece sozinho.</>}
-        <button onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:11.5, fontWeight:800, color:P.roxo2, cursor:"pointer", textDecoration:"underline" }}>
-          {verTodos ? "Mostrar só os ativos" : "Ver todos"}</button>
-      </div>}
       {vista === "tabela" && <div style={{ display:"flex", borderTop:`1px solid ${P.linha}` }}>
         {[["Clientes", String(lista.length)], ["Total por mês", brl(total)], ["Ticket médio", lista.length ? brl(total / lista.length) : "—"]].map(([l, v], i) => (
           <div key={l} style={{ flex:1, padding:"9px 14px", borderLeft: i ? `1px solid ${P.linha}` : "none" }}>
@@ -3490,7 +3495,7 @@ function tempoDeCasa(inicio) {
 const iniciais = n => (n || "?").trim().split(/\s+/).filter(w => w.length > 1 || /\d/.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
 
 const mesHoje = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
-function CartoesClientes({ lista, ativos, ultimo = {}, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago }) {
+function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago }) {
   const oculto = useContext(OcultarCtx);
   // ✓ Pago no mês: guarda o mês em que foi marcado; quando vira o mês, volta sozinho para "não pago"
   const mes = mesHoje(), nomeMes = MESES[+mes.slice(5) - 1].toLowerCase();
@@ -3552,8 +3557,7 @@ function CartoesClientes({ lista, ativos, ultimo = {}, porValor, total, meta, co
               title={ok ? `Pagou ${nomeMes} — clique para desmarcar` : `Clique quando ${c.nome || "o cliente"} pagar ${nomeMes}`}
               style={{ position:"relative", textAlign:"left", border:`1px solid ${ok ? "#9ED8AE" : P.linha}`, borderRadius:12, background: ok ? "#EAF7EE" : P.papel,
               padding:"11px 22px 11px 12px", cursor:"pointer", fontFamily:FONT, color:P.tinta, display:"flex", flexDirection:"column", gap:6,
-              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s",
-              opacity: ativos && !ativos.has(c.id) ? .5 : 1 }}>
+              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s" }}>
               <button onClick={e => { e.stopPropagation(); onEditar(); }} title="Editar" aria-label={`Editar ${c.nome}`}
                 style={{ position:"absolute", top:6, right:6, border:"none", background:"none", color:P.suave, cursor:"pointer", fontSize:12, padding:2 }}>✎</button>
               <div style={{ display:"flex", alignItems:"center", gap:9, minWidth:0 }}>
@@ -3568,8 +3572,6 @@ function CartoesClientes({ lista, ativos, ultimo = {}, porValor, total, meta, co
                 <b style={{ fontSize:17 }}>{v(c.valor || 0)}</b>
                 {total > 0 && c.valor > 0 && <span style={{ fontSize:10.5, fontWeight:700, color:P.suave }}>{(c.valor / total * 100).toFixed(0)}%</span>}
               </div>
-              {ativos && !ativos.has(c.id) && ultimo[semAcento(c.nome)] && <div style={{ fontSize:10.5, color:P.vermelho, fontWeight:700 }}>
-                última receita: {MESES[+ultimo[semAcento(c.nome)].slice(5) - 1].toLowerCase().slice(0, 3)}/{ultimo[semAcento(c.nome)].slice(2, 4)}</div>}
               {(tempo || c.info) && <div style={{ fontSize:10.5, color:P.suave, lineHeight:1.4 }}>
                 {tempo && <div>🗓 {/^\d/.test(tempo) ? `cliente há ${tempo}` : tempo}</div>}
                 {c.info && <div style={{ color:P.roxo, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>📝 {c.info}</div>}
@@ -4891,8 +4893,9 @@ function FinanceiroApp({ senha, sair }) {
         {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg}
           onEditRow={edit} onRemoveRow={remove} onAddRow={r => setRows(rs => [...rs, marcar(normalize(r))])}
           onCliente={(id, c) => setClientes(cs => ({ ...cs, [id]: { ...c, upd:Date.now() } }))}
-          onApagarCliente={id => { const c = clientes[id]; if (c) setDesfazer({ txt: c.nome ? `"${c.nome}"` : "o cliente", clientes:{ [id]: c } });
-            setClientes(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } })); }}
+          onApagarCliente={arg => { const ids = [].concat(arg).filter(id => clientes[id]); if (!ids.length) return; const agora = Date.now();
+            setDesfazer({ txt: ids.length > 1 ? `${ids.length} clientes` : clientes[ids[0]].nome ? `"${clientes[ids[0]].nome}"` : "o cliente", clientes: Object.fromEntries(ids.map(id => [id, clientes[id]])) });
+            setClientes(cs => ({ ...cs, ...Object.fromEntries(ids.map(id => [id, { ...cs[id], apagado:true, upd:agora }])) })); }}
           onMeta={v => setClientes(cs => ({ ...cs, _meta: { valor:v, upd:Date.now() } }))}/>) : pessoal ? (
           <MesPessoal {...{ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba,
             mudarGrupo: (id, g) => edit(id, { categoria:g }), cartoes: cartoesBox }}/>
