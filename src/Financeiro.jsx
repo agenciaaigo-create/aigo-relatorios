@@ -3366,9 +3366,11 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
   const [verTodos, setVerTodos] = useState(false);
   const { ativos, ultimo } = useMemo(() => {
     const h = new Date(), d = new Date(h.getFullYear(), h.getMonth() - 2, 1), corte = mesKey(d.getFullYear(), d.getMonth());
-    const ult = {};
-    rows.forEach(r => { if (r.secao !== "receita" || !r.descricao?.trim() || !r.valor) return; const k = semAcento(r.descricao); if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
-    return { ultimo: ult, ativos: new Set(todos.filter(c => { const u = ult[semAcento(c.nome)]; return !u || u >= corte; }).map(c => c.id)) };
+    // receita marcada como Fotografia não é cliente da ai.go: não conta para deixar o cliente ativo
+    const ult = {}, tem = new Set();
+    rows.forEach(r => { if (r.secao !== "receita" || !r.descricao?.trim() || !r.valor) return; const k = semAcento(r.descricao); tem.add(k);
+      if (r.servico === "Fotografia") return; if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
+    return { ultimo: ult, ativos: new Set(todos.filter(c => { const k = semAcento(c.nome), u = ult[k]; return c.servico !== "Fotografia" && (u ? u >= corte : !tem.has(k)); }).map(c => c.id)) };
   }, [rows, clientes]);
   const escondidos = todos.length - ativos.size;
   const lista = verTodos ? todos : todos.filter(c => ativos.has(c.id));
@@ -3458,8 +3460,8 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
         fontSize:12, fontWeight:700, padding:"8px 14px", cursor:"pointer" }}>+ Adicionar cliente</button>
       </>}
       {escondidos > 0 && <div style={{ padding:"9px 14px", borderTop:`1px solid ${P.linha}`, fontSize:11.5, color:P.suave, display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
-        {verTodos ? <>Mostrando todos, inclusive {escondidos} que não pagam há mais de 2 meses (aparecem mais claros).</>
-          : <>{escondidos} cliente{escondidos > 1 ? "s" : ""} sem receita há mais de 2 meses {escondidos > 1 ? "estão escondidos" : "está escondido"}. Se voltar a pagar, aparece sozinho.</>}
+        {verTodos ? <>Mostrando todos, inclusive {escondidos} escondidos (aparecem mais claros).</>
+          : <>{escondidos} cliente{escondidos > 1 ? "s" : ""} sem receita de ai.go há mais de 2 meses (ou de Fotografia) {escondidos > 1 ? "estão escondidos" : "está escondido"}. Se voltar a pagar, aparece sozinho.</>}
         <button onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:11.5, fontWeight:800, color:P.roxo2, cursor:"pointer", textDecoration:"underline" }}>
           {verTodos ? "Mostrar só os ativos" : "Ver todos"}</button>
       </div>}
