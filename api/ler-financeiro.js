@@ -33,7 +33,8 @@ PRINT DE PLANILHA/TABELA:
 PDF DE FATURA DE CARTÃO / EXTRATO EM PDF:
 - Leia TODAS as páginas do PDF.
 - Em fatura de cartão: cada compra é um lançamento. "data" = data de VENCIMENTO da fatura (todas as compras vão para o mês da fatura) e "compra" = a data real da compra (AAAA-MM-DD). "forma" = o cartão/banco da fatura. "status" = "pago" se o vencimento já passou, senão "nao_pago". Compra parcelada: "info" = a parcela ("3/10").
-- Ignore pagamento de fatura, saldo anterior, créditos, estornos, encargos de resumo, limites e totais.
+- Ignore pagamento de fatura, saldo anterior, créditos, estornos, limites e totais.
+- Tarifas cobradas NA fatura também são lançamentos (fazem parte do total): anuidade, seguro / proteção perda e roubo, IOF, juros, multa. Use a data da cobrança em "compra".
 - Em fatura de cartão, preencha também "fatura": "cartao" = o mesmo valor de "forma" das compras, "total" = o VALOR TOTAL DESTA FATURA impresso no PDF (o "total a pagar" / "valor da fatura", não o limite nem o pagamento mínimo), "vencimento" = data de vencimento (AAAA-MM-DD).
 - Se não for fatura de cartão: "fatura" = {"cartao":"","total":0,"vencimento":""}.
 - Em extrato bancário em PDF: um lançamento por linha (entradas são "receita"), "compra" = string vazia. Ignore linhas de saldo.
@@ -89,7 +90,8 @@ PRINT DE PLANILHA/TABELA (linhas com colunas como Dia, Descrição/Gastos Fixos,
 PDF DE FATURA DE CARTÃO / EXTRATO EM PDF:
 - Leia TODAS as páginas do PDF.
 - Em fatura de cartão: cada compra é um lançamento. "data" = data de VENCIMENTO da fatura (todas as compras vão para o mês da fatura) e "compra" = a data real da compra (AAAA-MM-DD). "forma" = o cartão/banco da fatura. "status" = "pago" se o vencimento já passou, senão "nao_pago". Compra parcelada: "info" = a parcela ("3/10").
-- Ignore pagamento de fatura, saldo anterior, créditos, estornos, encargos de resumo, limites e totais.
+- Ignore pagamento de fatura, saldo anterior, créditos, estornos, limites e totais.
+- Tarifas cobradas NA fatura também são lançamentos (fazem parte do total): anuidade, seguro / proteção perda e roubo, IOF, juros, multa. Use a data da cobrança em "compra".
 - Em fatura de cartão, preencha também "fatura": "cartao" = o mesmo valor de "forma" das compras, "total" = o VALOR TOTAL DESTA FATURA impresso no PDF (o "total a pagar" / "valor da fatura", não o limite nem o pagamento mínimo), "vencimento" = data de vencimento (AAAA-MM-DD).
 - Se não for fatura de cartão: "fatura" = {"cartao":"","total":0,"vencimento":""}.
 - Em extrato bancário em PDF: um lançamento por linha (entradas são "receita"), "compra" = string vazia. Ignore linhas de saldo.

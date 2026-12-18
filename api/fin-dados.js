@@ -82,7 +82,8 @@ function juntarFaturas(a = {}, b = {}) {
       forma: txt(x.forma, 40), status: txt(x.status, 10), info: txt(x.info, 40), categoria: txt(x.categoria, 60), classeCasa: txt(x.classeCasa, 40),
       classeExtra: txt(x.classeExtra, 40), servico: txt(x.servico, 60) } : null).filter(Boolean);
     const limpo = { cartao: txt(v.cartao, 40), mes: txt(v.mes, 7), total: num(v.total), vencimento: txt(v.vencimento, 10), itens,
-      ok: (Array.isArray(v.ok) ? v.ok : []).filter(i => Number.isInteger(i) && i >= 0 && i < 400).slice(0, 400), upd: Number(v.upd) || 0, ...(v.apagado ? { apagado: true } : {}) };
+      ok: (Array.isArray(v.ok) ? v.ok : []).filter(i => Number.isInteger(i) && i >= 0 && i < 400).slice(0, 400), upd: Number(v.upd) || 0,
+      ...(v.concluida ? { concluida: true } : {}), ...(v.apagado ? { apagado: true } : {}) };
     if (!out[id] || limpo.upd > (Number(out[id].upd) || 0)) out[id] = limpo;
   }
   // guarda só as 36 mais recentes
