@@ -3362,18 +3362,11 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
   const todos = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
-  // 🧹 limpeza (uma vez só): sugere tirar da lista quem não tem receita de ai.go há mais de 2 meses. A lista em si não depende das receitas.
-  const [limpeza, setLimpeza] = useState(() => { try { return localStorage.getItem("aigo-fin-cli-limpeza") !== "feita"; } catch { return true; } });
-  const [verParados, setVerParados] = useState(false);
-  const parados = useMemo(() => {
-    if (!limpeza) return [];
-    const h = new Date(), d = new Date(h.getFullYear(), h.getMonth() - 2, 1), corte = mesKey(d.getFullYear(), d.getMonth());
-    const ult = {}, tem = new Set();
-    rows.forEach(r => { if (r.secao !== "receita" || !r.descricao?.trim() || !r.valor) return; const k = semAcento(r.descricao); tem.add(k);
-      if (r.servico === "Fotografia") return; if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
-    return todos.filter(c => { const k = semAcento(c.nome); return tem.has(k) && !(ult[k] >= corte); });
-  }, [rows, clientes, limpeza]);
-  const fimLimpeza = () => { setLimpeza(false); try { localStorage.setItem("aigo-fin-cli-limpeza", "feita"); } catch {} };
+  // 🧹 repetidos: mesmo nome mais de uma vez na lista (fica o primeiro)
+  const repetidos = useMemo(() => { const vistos = new Set();
+    return todos.filter(c => { const k = semAcento(c.nome); if (!k) return false; if (vistos.has(k)) return true; vistos.add(k); return false; }); }, [clientes]);
+  // ✂ escolher quem fica: marca os clientes e tira o resto de uma vez
+  const [escolha, setEscolha] = useState(null);   // Set de ids marcados, ou null
   const lista = todos;
   const meta = clientes._meta?.valor || 0;
   const total = lista.reduce((t, c) => t + (c.valor || 0), 0);
@@ -3384,16 +3377,6 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
   const porValor = [...lista].filter(c => c.valor > 0).sort((a, b) => b.valor - a.valor);
   const corDe = id => PALETA[[2, 13, 4, 11, 0, 7, 14, 9, 3, 12, 5, 10, 1, 15, 6, 8][Math.max(0, porValor.findIndex(c => c.id === id)) % 16]];
   function novo() { onSalvar(uid(), { nome:"", servico:"Social Media", valor:0, inicio:"", info:"", ord:Date.now() }); }
-  function trazer() {
-    const ja = new Set(lista.map(c => semAcento(c.nome)));
-    const porNome = {};
-    rows.filter(r => r.secao === "receita" && r.descricao.trim() && r.servico === "Social Media")
-      .sort((a, b) => a.mes.localeCompare(b.mes)).forEach(r => { porNome[semAcento(r.descricao)] = r; });
-    const novos = Object.entries(porNome).filter(([k]) => !ja.has(k));
-    novos.forEach(([, r], i) => onSalvar(uid(), { nome:r.descricao.trim(), servico:r.servico, valor:r.valor, inicio:"", info:"", ord:Date.now() + i }));
-    setMsg(novos.length ? `✅ ${novos.length} cliente${novos.length > 1 ? "s" : ""} de Social Media ${novos.length > 1 ? "trazidos" : "trazido"} das receitas (com o último valor pago). Confira os valores.`
-      : "Todos os clientes de Social Media das receitas já estão na lista.");
-  }
   async function copiar() {
     const linhas = lista.map(c => [c.nome, c.servico, num(c.valor), c.inicio ? c.inicio.split("-").reverse().join("/") : "", c.info].join("\t")).join("\n");
     try { await navigator.clipboard.writeText(linhas); setMsg(`📋 ${lista.length} clientes copiados (Cliente, Serviço, Valor, Início do contrato, Info). Cole na célula "Cliente" da primeira linha da sua planilha.`); }
@@ -3409,20 +3392,24 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
             color: vista === k ? "#fff" : P.roxo2, border:`1px solid ${vista === k ? P.roxo2 : P.linha}`, borderRadius:8, padding:"4px 10px", fontFamily:FONT,
             fontSize:11, fontWeight:700, cursor:"pointer" }}>{t}</button>
         ))}
-        <HeadBtn onClick={trazer} title="Cria a lista a partir das receitas de Social Media">↧ Trazer das receitas</HeadBtn>
+        <HeadBtn onClick={() => { setVista("cartoes"); setEscolha(escolha ? null : new Set()); }} disabled={!lista.length}>✂ Escolher quem fica</HeadBtn>
         <HeadBtn onClick={copiar} disabled={!lista.length}>Copiar</HeadBtn>
       </Cabeca>
-      {parados.length > 0 && <div style={{ margin:"12px 14px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"10px 14px", fontSize:12.5 }}>
-        <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
-          <span>🧹 <b>{parados.length} cliente{parados.length > 1 ? "s" : ""}</b> da lista não {parados.length > 1 ? "têm" : "tem"} receita de ai.go há mais de 2 meses. Quer tirar da lista?</span>
-          <button onClick={() => setVerParados(x => !x)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:12, fontWeight:700, color:P.roxo2, cursor:"pointer", textDecoration:"underline" }}>{verParados ? "esconder nomes" : "ver quem"}</button>
-          <span style={{ marginLeft:"auto", display:"flex", gap:6 }}>
-            <Btn primary onClick={() => { onApagar(parados.map(c => c.id)); fimLimpeza(); setMsg(`🧹 ${parados.length} clientes tirados da lista.`); }}>Tirar da lista</Btn>
-            <Btn onClick={fimLimpeza}>Deixar todos</Btn></span>
-        </div>
-        {verParados && <div style={{ marginTop:6, fontSize:11.5, color:P.suave }}>{parados.map(c => c.nome || "(sem nome)").join(" · ")}</div>}
+      {repetidos.length > 0 && !escolha && <div style={{ margin:"12px 14px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"10px 14px", fontSize:12.5,
+        display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
+        <span>🧹 <b>{repetidos.length} cliente{repetidos.length > 1 ? "s" : ""} repetido{repetidos.length > 1 ? "s" : ""}</b> (mesmo nome duas vezes): {[...new Set(repetidos.map(c => c.nome))].join(" · ")}</span>
+        <Btn primary style={{ marginLeft:"auto" }} onClick={() => { onApagar(repetidos.map(c => c.id)); setMsg(`🧹 ${repetidos.length} repetido${repetidos.length > 1 ? "s" : ""} tirado${repetidos.length > 1 ? "s" : ""}. Ficou um de cada.`); }}>Tirar repetidos</Btn>
       </div>}
-      {vista === "cartoes" ? <CartoesClientes lista={lista} porValor={porValor} total={total} meta={meta} corDe={corDe}
+      {escolha && <div style={{ margin:"12px 14px 0", background:P.lilasClaro, border:`1px solid ${P.lilas}`, borderRadius:12, padding:"10px 14px", fontSize:12.5,
+        display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
+        <span>✂ <b>Clique nos clientes que ficam.</b> {escolha.size} marcado{escolha.size !== 1 ? "s" : ""} · {lista.length - escolha.size} vão sair da lista.</span>
+        <span style={{ marginLeft:"auto", display:"flex", gap:6 }}>
+          <Btn primary disabled={!escolha.size} onClick={() => { const sai = lista.filter(c => !escolha.has(c.id)).map(c => c.id);
+            if (sai.length) onApagar(sai); setEscolha(null); setMsg(`✅ Ficaram ${escolha.size} clientes. ${sai.length} saíram da lista (dá para desfazer).`); }}>Manter só os marcados</Btn>
+          <Btn onClick={() => setEscolha(null)}>Cancelar</Btn></span>
+      </div>}
+      {vista === "cartoes" ? <CartoesClientes lista={lista} porValor={porValor} total={total} meta={meta} corDe={corDe} escolha={escolha}
+        onEscolher={c => setEscolha(e => { const n = new Set(e); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; })}
         onPago={(c, sim) => onSalvar(c.id, { ...c, pago: sim ? mesHoje() : "" })}
         onMeta={() => { setVista("tabela"); setEditMeta(true); }} onEditar={() => setVista("tabela")} onNovo={() => { novo(); setVista("tabela"); }}/> : <>
       <div style={{ padding:"12px 14px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
@@ -3495,7 +3482,7 @@ function tempoDeCasa(inicio) {
 const iniciais = n => (n || "?").trim().split(/\s+/).filter(w => w.length > 1 || /\d/.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
 
 const mesHoje = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
-function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago }) {
+function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago, escolha, onEscolher }) {
   const oculto = useContext(OcultarCtx);
   // ✓ Pago no mês: guarda o mês em que foi marcado; quando vira o mês, volta sozinho para "não pago"
   const mes = mesHoje(), nomeMes = MESES[+mes.slice(5) - 1].toLowerCase();
@@ -3553,13 +3540,17 @@ function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar
         {[...lista].sort((a, b) => (b.valor || 0) - (a.valor || 0)).map(c => {
           const cor = corDe(c.id), tempo = tempoDeCasa(c.inicio), ok = pagou(c);
           return (
-            <div key={c.id} role="button" tabIndex={0} aria-pressed={ok} onClick={() => onPago(c, !ok)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPago(c, !ok); } }}
+            <div key={c.id} role="button" tabIndex={0} aria-pressed={escolha ? escolha.has(c.id) : ok} onClick={() => escolha ? onEscolher(c) : onPago(c, !ok)}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolha ? onEscolher(c) : onPago(c, !ok); } }}
               title={ok ? `Pagou ${nomeMes} — clique para desmarcar` : `Clique quando ${c.nome || "o cliente"} pagar ${nomeMes}`}
               style={{ position:"relative", textAlign:"left", border:`1px solid ${ok ? "#9ED8AE" : P.linha}`, borderRadius:12, background: ok ? "#EAF7EE" : P.papel,
               padding:"11px 22px 11px 12px", cursor:"pointer", fontFamily:FONT, color:P.tinta, display:"flex", flexDirection:"column", gap:6,
-              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s" }}>
-              <button onClick={e => { e.stopPropagation(); onEditar(); }} title="Editar" aria-label={`Editar ${c.nome}`}
-                style={{ position:"absolute", top:6, right:6, border:"none", background:"none", color:P.suave, cursor:"pointer", fontSize:12, padding:2 }}>✎</button>
+              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s",
+              ...(escolha ? escolha.has(c.id) ? { outline:`3px solid ${P.roxo2}`, outlineOffset:-1 } : { opacity:.45 } : {}) }}>
+              {escolha && <span style={{ position:"absolute", top:7, right:7, width:20, height:20, borderRadius:6, border:`2px solid ${P.roxo2}`, zIndex:1,
+                background: escolha.has(c.id) ? P.roxo2 : "#fff", color:"#fff", fontSize:13, lineHeight:"16px", textAlign:"center", fontWeight:900 }}>{escolha.has(c.id) ? "✓" : ""}</span>}
+              {!escolha && <button onClick={e => { e.stopPropagation(); onEditar(); }} title="Editar" aria-label={`Editar ${c.nome}`}
+                style={{ position:"absolute", top:6, right:6, border:"none", background:"none", color:P.suave, cursor:"pointer", fontSize:12, padding:2 }}>✎</button>}
               <div style={{ display:"flex", alignItems:"center", gap:9, minWidth:0 }}>
                 <span style={{ width:34, height:34, borderRadius:"50%", background:cor, color:textoSobre(cor), display:"flex", alignItems:"center", justifyContent:"center",
                   fontSize:12.5, fontWeight:800, flex:"0 0 auto" }}>{iniciais(c.nome)}</span>
