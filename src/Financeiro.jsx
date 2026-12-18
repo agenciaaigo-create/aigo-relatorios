@@ -1159,6 +1159,45 @@ function UltimosMeses({ serie, onPick, soGastos, titulo = "📊 Últimos 6 meses
   );
 }
 
+// ── 💳 Cartões do mês: quanto foi em cada cartão (sem precisar filtrar) ────────
+const NAO_CARTAO = ["", "Pix", "Dinheiro", "Outro", "Parcelado"];
+function CartoesMes({ gastos, anteriores, todosMes, nomeAnt, onVer }) {
+  const soma = (rs, c) => rs.filter(r => r.forma === c).reduce((s, r) => s + (r.valor || 0), 0);
+  const cartoes = [...new Set(gastos.map(r => r.forma).filter(f => !NAO_CARTAO.includes(f || "")))]
+    .map(c => ({ c, v: soma(gastos, c), n: gastos.filter(r => r.forma === c && r.valor).length, ant: soma(anteriores, c), tudo: soma(todosMes, c) }))
+    .filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  if (!cartoes.length) return null;
+  const total = cartoes.reduce((s, x) => s + x.v, 0);
+  return (
+    <div style={caixaBloco}>
+      <Cabeca titulo="💳 Gastos nos cartões"/>
+      <div style={{ padding:"6px 16px 10px" }}>
+        {cartoes.map(x => {
+          const cor = COR_FORMA[x.c] || corChip("forma", x.c) || "#9A94AC", dif = x.v - x.ant;
+          return (
+            <button key={x.c} onClick={() => onVer(x.c)} title={`Ver só as compras no ${x.c}`} style={{ display:"flex", alignItems:"center", gap:10, width:"100%", border:"none",
+              borderBottom:`1px solid ${P.linha}`, background:"none", padding:"8px 0", cursor:"pointer", fontFamily:FONT, textAlign:"left", color:P.tinta }}>
+              <i style={{ width:10, height:10, borderRadius:"50%", background:cor, flexShrink:0 }}/>
+              <span style={{ minWidth:0 }}>
+                <b style={{ fontSize:12.5 }}>{x.c}</b>
+                <span style={{ display:"block", fontSize:10.5, color:P.suave }}>{x.n} compra{x.n !== 1 ? "s" : ""}
+                  {x.tudo - x.v > 0.004 ? ` · fatura toda (Empresa + Pessoal): ${brl(x.tudo)}` : ""}</span>
+              </span>
+              <span style={{ marginLeft:"auto", textAlign:"right", whiteSpace:"nowrap" }}>
+                <b style={{ fontSize:13.5 }}>{brl(x.v)}</b>
+                {x.ant > 0 && Math.abs(dif) >= 0.01 && <span style={{ display:"block", fontSize:10.5, fontWeight:700, color: dif > 0 ? P.vermelho : P.verde }}>
+                  {dif > 0 ? "▲" : "▼"} {brl(Math.abs(dif))} {dif > 0 ? "a mais" : "a menos"} que {nomeAnt}</span>}
+              </span>
+            </button>
+          );
+        })}
+        {cartoes.length > 1 && <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, fontWeight:800, paddingTop:8 }}>
+          <span>Total nos cartões</span><span>{brl(total)}</span></div>}
+      </div>
+    </div>
+  );
+}
+
 // ── De onde vem o dinheiro ─────────────────────────────────────────────────
 function DeOndeVem({ receitas, onMudarServico }) {
   const [aberto, setAberto] = useState(null);   // fatia clicada: mostra as receitas dela
@@ -1364,7 +1403,7 @@ function ParcelasAndamento({ gastos }) {
 }
 
 // ── Pessoal: tela do mês ───────────────────────────────────────────────────
-function MesPessoal({ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba, mudarGrupo }) {
+function MesPessoal({ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba, mudarGrupo, cartoes }) {
   const gastos = analise.gastosMes;
   const total = gastos.reduce((s, r) => s + r.valor, 0);
   const pago = gastos.filter(r => r.status === "pago").reduce((s, r) => s + r.valor, 0);
@@ -1410,6 +1449,7 @@ function MesPessoal({ ano, aba, mes, bySec, analise, edit, add, remove, sortDia,
         <div style={{ display:"flex", flexDirection:"column", gap:14, minWidth:0 }}>
           <ParcelasAndamento gastos={gastos}/>
           <UltimosMeses serie={analise.serie} soGastos onPick={m => { const d = analise.serie.find(x => x.mes === m); if (d) { setAno(d.ano); setAba(d.mes); } }}/>
+          {cartoes}
         </div>
       </div>
     </>
@@ -4177,6 +4217,12 @@ function FinanceiroApp({ senha, sair }) {
     };
   }, [rowsEsp, doMes, aba, ano, mes]);
 
+  // 💳 quadrinho dos cartões (vai na Análise do mês); clicar filtra a lista por aquele cartão
+  const cartoesBox = analise && <CartoesMes gastos={analise.gastosMes} anteriores={analise.anteriores} nomeAnt={analise.nomeAnt}
+    todosMes={rows.filter(r => r.mes === mes && r.secao !== "receita")}
+    onVer={c => { setFiltro({ ...FILTRO0, forma:[c] }); setFiltroAberto(false);
+      setTimeout(() => document.querySelector("[data-filtro]")?.scrollIntoView({ behavior:"smooth", block:"start" }), 50); }}/>;
+
   // ── edição ──
   const edit = (id, patch) => setRows(rs => rs.map(r => r.id === id ? marcar(normalize({ ...r, ...patch, auto:false })) : r));
   const add = secao => setRows(rs => [...rs, marcar(normalize({ secao, mes, dia:"", status: secao === "receita" ? "pago" : "nao_pago" }))]);
@@ -4779,7 +4825,7 @@ function FinanceiroApp({ senha, sair }) {
                     setMsg("✓ Conferido: esses lançamentos não são repetidos e saíram do aviso."); }}>✓ OK, já conferi tudo</Btn></div>}</>; })()}
               </Janela>}
               {(() => { const nAtivos = filtro.forma.length + filtro.categoria.length + filtro.status.length;
-                return <button onClick={() => setFiltroAberto(a => !a)} aria-expanded={filtroAberto} style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:999, padding:"6px 13px",
+                return <button data-filtro onClick={() => setFiltroAberto(a => !a)} aria-expanded={filtroAberto} style={{ display:"inline-flex", alignItems:"center", gap:6, borderRadius:999, padding:"6px 13px",
                   border:`1px solid ${filtroAberto || nAtivos ? P.roxo2 : P.linha}`, background: filtroAberto ? P.roxo2 : P.papel, color: filtroAberto ? "#fff" : P.roxo2,
                   fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer" }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>
@@ -4828,7 +4874,7 @@ function FinanceiroApp({ senha, sair }) {
             setClientes(cs => ({ ...cs, [id]: { ...cs[id], apagado:true, upd:Date.now() } })); }}
           onMeta={v => setClientes(cs => ({ ...cs, _meta: { valor:v, upd:Date.now() } }))}/>) : pessoal ? (
           <MesPessoal {...{ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba,
-            mudarGrupo: (id, g) => edit(id, { categoria:g }) }}/>
+            mudarGrupo: (id, g) => edit(id, { categoria:g }), cartoes: cartoesBox }}/>
         ) : (
           <>
             <div className="fin-kpis fin-kpis5">
@@ -4876,6 +4922,7 @@ function FinanceiroApp({ senha, sair }) {
               <div style={{ display:"flex", flexDirection:"column", gap:14, minWidth:0 }}>
                 <UltimosMeses serie={analise.serie} onPick={m => { const d = analise.serie.find(x => x.mes === m); if (d) { setAno(d.ano); setAba(d.mes); } }}/>
                 <DeOndeVem receitas={bySec("receita")} onMudarServico={(id, v) => edit(id, { servico:v })}/>
+                {cartoesBox}
               </div>
             </div>
             <div style={{ marginTop:14 }}>
