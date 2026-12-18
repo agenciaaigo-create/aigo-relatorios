@@ -3360,8 +3360,18 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 
 // ── Clientes (aba Geral da Empresa): quem paga e quanto, como na sua planilha ──
 function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
-  const lista = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c }))
+  const todos = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
+  // 🟢 só os ativos: quem teve receita neste mês ou nos 2 anteriores. Cliente sem nenhuma receita ainda (novo) continua aparecendo.
+  const [verTodos, setVerTodos] = useState(false);
+  const { ativos, ultimo } = useMemo(() => {
+    const h = new Date(), d = new Date(h.getFullYear(), h.getMonth() - 2, 1), corte = mesKey(d.getFullYear(), d.getMonth());
+    const ult = {};
+    rows.forEach(r => { if (r.secao !== "receita" || !r.descricao?.trim() || !r.valor) return; const k = semAcento(r.descricao); if (!ult[k] || r.mes > ult[k]) ult[k] = r.mes; });
+    return { ultimo: ult, ativos: new Set(todos.filter(c => { const u = ult[semAcento(c.nome)]; return !u || u >= corte; }).map(c => c.id)) };
+  }, [rows, clientes]);
+  const escondidos = todos.length - ativos.size;
+  const lista = verTodos ? todos : todos.filter(c => ativos.has(c.id));
   const meta = clientes._meta?.valor || 0;
   const total = lista.reduce((t, c) => t + (c.valor || 0), 0);
   const pct = meta ? Math.min(100, total / meta * 100) : 0;
@@ -3399,7 +3409,7 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
         <HeadBtn onClick={trazer} title="Cria a lista a partir das receitas de Social Media">↧ Trazer das receitas</HeadBtn>
         <HeadBtn onClick={copiar} disabled={!lista.length}>Copiar</HeadBtn>
       </Cabeca>
-      {vista === "cartoes" ? <CartoesClientes lista={lista} porValor={porValor} total={total} meta={meta} corDe={corDe}
+      {vista === "cartoes" ? <CartoesClientes lista={lista} ativos={ativos} ultimo={ultimo} porValor={porValor} total={total} meta={meta} corDe={corDe}
         onPago={(c, sim) => onSalvar(c.id, { ...c, pago: sim ? mesHoje() : "" })}
         onMeta={() => { setVista("tabela"); setEditMeta(true); }} onEditar={() => setVista("tabela")} onNovo={() => { novo(); setVista("tabela"); }}/> : <>
       <div style={{ padding:"12px 14px", display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
@@ -3447,6 +3457,12 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
       <button onClick={novo} style={{ width:"100%", textAlign:"left", border:"none", background:P.lilasClaro, color:P.roxo, fontFamily:FONT,
         fontSize:12, fontWeight:700, padding:"8px 14px", cursor:"pointer" }}>+ Adicionar cliente</button>
       </>}
+      {escondidos > 0 && <div style={{ padding:"9px 14px", borderTop:`1px solid ${P.linha}`, fontSize:11.5, color:P.suave, display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}>
+        {verTodos ? <>Mostrando todos, inclusive {escondidos} que não pagam há mais de 2 meses (aparecem mais claros).</>
+          : <>{escondidos} cliente{escondidos > 1 ? "s" : ""} sem receita há mais de 2 meses {escondidos > 1 ? "estão escondidos" : "está escondido"}. Se voltar a pagar, aparece sozinho.</>}
+        <button onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:11.5, fontWeight:800, color:P.roxo2, cursor:"pointer", textDecoration:"underline" }}>
+          {verTodos ? "Mostrar só os ativos" : "Ver todos"}</button>
+      </div>}
       {vista === "tabela" && <div style={{ display:"flex", borderTop:`1px solid ${P.linha}` }}>
         {[["Clientes", String(lista.length)], ["Total por mês", brl(total)], ["Ticket médio", lista.length ? brl(total / lista.length) : "—"]].map(([l, v], i) => (
           <div key={l} style={{ flex:1, padding:"9px 14px", borderLeft: i ? `1px solid ${P.linha}` : "none" }}>
@@ -3472,7 +3488,7 @@ function tempoDeCasa(inicio) {
 const iniciais = n => (n || "?").trim().split(/\s+/).filter(w => w.length > 1 || /\d/.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "?";
 
 const mesHoje = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
-function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago }) {
+function CartoesClientes({ lista, ativos, ultimo = {}, porValor, total, meta, corDe, onMeta, onEditar, onNovo, onPago }) {
   const oculto = useContext(OcultarCtx);
   // ✓ Pago no mês: guarda o mês em que foi marcado; quando vira o mês, volta sozinho para "não pago"
   const mes = mesHoje(), nomeMes = MESES[+mes.slice(5) - 1].toLowerCase();
@@ -3534,7 +3550,8 @@ function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar
               title={ok ? `Pagou ${nomeMes} — clique para desmarcar` : `Clique quando ${c.nome || "o cliente"} pagar ${nomeMes}`}
               style={{ position:"relative", textAlign:"left", border:`1px solid ${ok ? "#9ED8AE" : P.linha}`, borderRadius:12, background: ok ? "#EAF7EE" : P.papel,
               padding:"11px 22px 11px 12px", cursor:"pointer", fontFamily:FONT, color:P.tinta, display:"flex", flexDirection:"column", gap:6,
-              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s" }}>
+              borderTop:`4px solid ${ok ? "#1E9E4A" : cor}`, boxShadow: ok ? "0 0 0 2px #1E9E4A22" : "none", transition:"background .2s",
+              opacity: ativos && !ativos.has(c.id) ? .5 : 1 }}>
               <button onClick={e => { e.stopPropagation(); onEditar(); }} title="Editar" aria-label={`Editar ${c.nome}`}
                 style={{ position:"absolute", top:6, right:6, border:"none", background:"none", color:P.suave, cursor:"pointer", fontSize:12, padding:2 }}>✎</button>
               <div style={{ display:"flex", alignItems:"center", gap:9, minWidth:0 }}>
@@ -3549,6 +3566,8 @@ function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar
                 <b style={{ fontSize:17 }}>{v(c.valor || 0)}</b>
                 {total > 0 && c.valor > 0 && <span style={{ fontSize:10.5, fontWeight:700, color:P.suave }}>{(c.valor / total * 100).toFixed(0)}%</span>}
               </div>
+              {ativos && !ativos.has(c.id) && ultimo[semAcento(c.nome)] && <div style={{ fontSize:10.5, color:P.vermelho, fontWeight:700 }}>
+                última receita: {MESES[+ultimo[semAcento(c.nome)].slice(5) - 1].toLowerCase().slice(0, 3)}/{ultimo[semAcento(c.nome)].slice(2, 4)}</div>}
               {(tempo || c.info) && <div style={{ fontSize:10.5, color:P.suave, lineHeight:1.4 }}>
                 {tempo && <div>🗓 {/^\d/.test(tempo) ? `cliente há ${tempo}` : tempo}</div>}
                 {c.info && <div style={{ color:P.roxo, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>📝 {c.info}</div>}
