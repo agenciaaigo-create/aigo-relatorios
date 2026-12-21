@@ -3651,15 +3651,15 @@ const PAGTO_FOTO = ["Sinal", "Todas as fotos", "Foto Extra"];
 const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0] === n)?.[1] || (n === "Natal" && (corChip("servico", n) || "#C62828")) || "#9A94AC";
   const [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);   // cor muito clara (ex.: Ensaio) → usa a cor do texto do chip
   return .299 * r + .587 * g + .114 * bl > .8 ? (CHIPS.tipo.find(o => o[0] === n)?.[2] || "#7A6FA0") : c; };
-function BalancoFoto({ rows, ano, onPick }) {
+function BalancoFoto({ rows, ano, onPick, onVerLinhas }) {
   // ensaios de Natal: receitas com Serviço "Natal" também entram, como tipo "Natal"
   const rs = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal") && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
   const tipoDe = r => PAGTO_FOTO.includes(r.tipo) ? r.tipo : r.servico === "Natal" ? "Natal" : (r.tipo || "Sem tipo");
   const meses = MESES.map((nome, m) => {
-    const doMes = rs.filter(r => r.mes === mesKey(ano, m)), vistos = new Set(), tipos = {};
-    doMes.forEach(r => { const t = tipoDe(r); if (PAGTO_FOTO.includes(t)) return;
+    const doMes = rs.filter(r => r.mes === mesKey(ano, m)), vistos = new Set(), tipos = {}, ids = {};
+    doMes.forEach(r => { const t = tipoDe(r); (ids[t] = ids[t] || []).push(r.id); if (PAGTO_FOTO.includes(t)) return;
       const k = `${semAcento(r.descricao) || r.id}|${t}`; if (vistos.has(k)) return; vistos.add(k); tipos[t] = (tipos[t] || 0) + 1; });
-    return { nome, m, tipos, n: Object.values(tipos).reduce((a, b) => a + b, 0), valor: doMes.reduce((t, r) => t + (r.valor || 0), 0) };
+    return { nome, m, tipos, ids, n: Object.values(tipos).reduce((a, b) => a + b, 0), valor: doMes.reduce((t, r) => t + (r.valor || 0), 0) };
   });
   const total = meses.reduce((t, d) => t + d.n, 0), valor = meses.reduce((t, d) => t + d.valor, 0);
   const porTipo = {}; meses.forEach(d => Object.entries(d.tipos).forEach(([t, n]) => { porTipo[t] = (porTipo[t] || 0) + n; }));
@@ -3689,18 +3689,20 @@ function BalancoFoto({ rows, ano, onPick }) {
       </div>}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))", gap:10, padding:"6px 16px 16px" }}>
         {meses.map(d => (
-          <button key={d.m} onClick={() => onPick && onPick(d.m)} title={`Abrir ${d.nome}`} style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, background:P.papel,
+          <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`} style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, background:P.papel,
             textAlign:"left", fontFamily:FONT, color:P.tinta, cursor:"pointer", opacity: d.n || d.valor ? 1 : .55, display:"flex", flexDirection:"column" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
               {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.n || "—"}</b></div>
             {Object.entries(d.tipos).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const c = corTipo(t); return (
-              <div key={t} style={{ display:"flex", justifyContent:"space-between", fontSize:11, marginTop:4, padding:"2px 7px", borderRadius:6, fontWeight:700, background:`${c}22`, color:c }}>
-                <span>{t}</span><span>{n}</span></div>); })}
+              <button key={t} onClick={e => { e.stopPropagation(); onVerLinhas ? onVerLinhas(d.m, d.ids[t], `${t} em ${d.nome.toLowerCase()}`) : onPick && onPick(d.m); }}
+                title={`Ver ${t} de ${d.nome.toLowerCase()} grifado na tabela`} style={{ display:"flex", justifyContent:"space-between", fontSize:11, marginTop:4, padding:"2px 7px",
+                borderRadius:6, fontWeight:700, background:`${c}22`, color:c, border:"none", fontFamily:FONT, cursor:"pointer", width:"100%" }}>
+                <span>{t}</span><span>{n} ›</span></button>); })}
             {d.valor > 0 && <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)}</div>}
-          </button>
+          </div>
         ))}
       </div>
-      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia) e as de Natal como ensaio de Natal. Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num mês para abrir.</div>
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia) e as de Natal como ensaio de Natal. Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num tipo para ver esses ensaios grifados no mês, ou no cartão para abrir o mês.</div>
       </>}
     </div>
   );
@@ -3873,7 +3875,7 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
 }
 
 const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço"]];
-function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta, setMsg, onEditRow, onAddRow, onRemoveRow }) {
+function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
   const [det, setDet] = useState(() => { try { return localStorage.getItem("aigo-fin-geral-det") === "1"; } catch { return false; } });
@@ -3908,7 +3910,7 @@ function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
-  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} onPick={onPick}/></div>;
+  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <DatasTematicas rows={rows} ano={ano} onPick={onPick} clientes={clientes} onSalvarDatas={l => onCliente("_datas", { info: l.join("|") })}
@@ -4944,6 +4946,9 @@ function FinanceiroApp({ senha, sair }) {
           );
         })()}
         {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg}
+          onVerLinhas={(m, ids, txt) => { setAba(m); setDestaque(new Set(ids)); setFiltro(FILTRO0);
+            setMsg(`🔎 ${txt}: ${ids.length} lançamento${ids.length > 1 ? "s" : ""} grifado${ids.length > 1 ? "s" : ""} em amarelo nas Receitas.`);
+            setTimeout(() => document.querySelector(`tr[data-id="${ids[0]}"]`)?.scrollIntoView({ behavior:"smooth", block:"center" }), 350); }}
           onEditRow={edit} onRemoveRow={remove} onAddRow={r => setRows(rs => [...rs, marcar(normalize(r))])}
           onCliente={(id, c) => setClientes(cs => ({ ...cs, [id]: { ...c, upd:Date.now() } }))}
           onApagarCliente={arg => { const ids = [].concat(arg).filter(id => clientes[id]); if (!ids.length) return; const agora = Date.now();
