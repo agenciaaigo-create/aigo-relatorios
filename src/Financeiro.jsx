@@ -3648,14 +3648,16 @@ function GastosMaringa({ rows, ano, onPick }) {
 // ── 📸 Balanço da fotografia: quantos ensaios por mês e de quais tipos ─────────
 // Conta as receitas de Fotografia. Sinal, Todas as fotos e Foto Extra são pagamentos (entram no valor, não contam como ensaio).
 const PAGTO_FOTO = ["Sinal", "Todas as fotos", "Foto Extra"];
-const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0] === n)?.[1] || "#9A94AC";
+const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0] === n)?.[1] || (n === "Natal" && (corChip("servico", n) || "#C62828")) || "#9A94AC";
   const [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);   // cor muito clara (ex.: Ensaio) → usa a cor do texto do chip
   return .299 * r + .587 * g + .114 * bl > .8 ? (CHIPS.tipo.find(o => o[0] === n)?.[2] || "#7A6FA0") : c; };
 function BalancoFoto({ rows, ano, onPick }) {
-  const rs = rows.filter(r => r.secao === "receita" && r.servico === "Fotografia" && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
+  // ensaios de Natal: receitas com Serviço "Natal" também entram, como tipo "Natal"
+  const rs = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal") && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
+  const tipoDe = r => PAGTO_FOTO.includes(r.tipo) ? r.tipo : r.servico === "Natal" ? "Natal" : (r.tipo || "Sem tipo");
   const meses = MESES.map((nome, m) => {
     const doMes = rs.filter(r => r.mes === mesKey(ano, m)), vistos = new Set(), tipos = {};
-    doMes.forEach(r => { const t = r.tipo || "Sem tipo"; if (PAGTO_FOTO.includes(t)) return;
+    doMes.forEach(r => { const t = tipoDe(r); if (PAGTO_FOTO.includes(t)) return;
       const k = `${semAcento(r.descricao) || r.id}|${t}`; if (vistos.has(k)) return; vistos.add(k); tipos[t] = (tipos[t] || 0) + 1; });
     return { nome, m, tipos, n: Object.values(tipos).reduce((a, b) => a + b, 0), valor: doMes.reduce((t, r) => t + (r.valor || 0), 0) };
   });
@@ -3698,7 +3700,7 @@ function BalancoFoto({ rows, ano, onPick }) {
           </button>
         ))}
       </div>
-      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia). Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num mês para abrir.</div>
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia) e as de Natal como ensaio de Natal. Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num mês para abrir.</div>
       </>}
     </div>
   );
