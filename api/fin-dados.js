@@ -58,14 +58,16 @@ const ler = v => { try { return v ? JSON.parse(v) : null; } catch { return null;
 // Clientes (aba Geral): { id: { nome, servico, valor, inicio, info, ord, upd, apagado } } e "_meta": { valor, upd }.
 // Por cliente, fica a versão mais recente (apagado:true = removido).
 const txt = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+const lista = (v, max = 600) => (Array.isArray(v) ? v : []).filter(x => typeof x === "string" && x).slice(0, max).map(x => x.slice(0, 120));
 function juntarClientes(a = {}, b = {}) {
   const out = { ...a };
   for (const [id, v] of Object.entries(b || {})) {
     if (!v || typeof v !== "object" || typeof id !== "string" || id.length > 80) continue;
     const limpo = id === "_meta" ? { valor: Number(v.valor) || 0, upd: Number(v.upd) || 0 }
       : id === "_datas" ? { info: txt(v.info, 600), upd: Number(v.upd) || 0 }   // datas temáticas da aba Geral, separadas por "|"
+      : id === "_nomes" ? { foto: lista(v.foto), ign: lista(v.ign), upd: Number(v.upd) || 0 }   // nomes das receitas: de fotografia / não é cliente
       : { nome: txt(v.nome, 120), servico: txt(v.servico, 60), valor: Number(v.valor) || 0, inicio: txt(v.inicio, 10),
-          info: txt(v.info, 200), pago: txt(v.pago, 7), ord: Number(v.ord) || 0, upd: Number(v.upd) || 0, ...(v.apagado ? { apagado: true } : {}) };
+          info: txt(v.info, 200), pago: txt(v.pago, 7), fim: txt(v.fim, 7), apelidos: lista(v.apelidos, 60), ord: Number(v.ord) || 0, upd: Number(v.upd) || 0, ...(v.apagado ? { apagado: true } : {}) };
     if (!out[id] || limpo.upd > (Number(out[id].upd) || 0)) out[id] = limpo;
   }
   return out;

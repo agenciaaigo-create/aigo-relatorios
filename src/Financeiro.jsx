@@ -3367,7 +3367,8 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
     return todos.filter(c => { const k = semAcento(c.nome); if (!k) return false; if (vistos.has(k)) return true; vistos.add(k); return false; }); }, [clientes]);
   // ✂ escolher quem fica: marca os clientes e tira o resto de uma vez
   const [escolha, setEscolha] = useState(null);   // Set de ids marcados, ou null
-  const lista = todos;
+  // contrato encerrado (fim = mês em que saiu): some dos cartões e dos totais, mas fica no histórico do Balanço ai.go
+  const lista = todos.filter(c => !c.fim), encerrados = todos.filter(c => c.fim);
   const meta = clientes._meta?.valor || 0;
   const total = lista.reduce((t, c) => t + (c.valor || 0), 0);
   const pct = meta ? Math.min(100, total / meta * 100) : 0;
@@ -3428,21 +3429,29 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
         </>}
       </div>
       <div style={{ overflowX:"auto" }}>
-        <table style={{ borderCollapse:"collapse", width:"100%", minWidth:720, fontFamily:FONT }}>
+        <table style={{ borderCollapse:"collapse", width:"100%", minWidth:860, fontFamily:FONT }}>
           <thead><tr>
             <th style={{ ...th, width:"26%" }}>Cliente</th><th style={{ ...th, width:130 }}>Serviço</th><th style={{ ...th, textAlign:"right", width:110 }}>Valor</th>
-            <th style={{ ...th, width:130 }}>Início do contrato</th><th style={th}>Info</th><th style={{ ...th, width:26, borderRight:"none" }}/>
+            <th style={{ ...th, width:130 }}>Início do contrato</th><th style={{ ...th, width:150 }}>Saiu em</th><th style={th}>Info</th><th style={{ ...th, width:26, borderRight:"none" }}/>
           </tr></thead>
           <tbody>
-            {lista.map(c => {
+            {[...lista, ...encerrados].map(c => {
               const set = patch => onSalvar(c.id, { ...c, ...patch });
               return (
-                <tr key={c.id} className="fin-row">
+                <tr key={c.id} className="fin-row" style={c.fim ? { opacity:.6 } : undefined}>
                   <td style={td}><TextCell value={c.nome} onChange={v => set({ nome:v })} bold placeholder="Nome do cliente"/></td>
                   <td style={td}><ChipSelect field="servico" value={c.servico} onChange={v => set({ servico:v })}/></td>
                   <td style={td}><MoneyCell value={c.valor} onChange={v => set({ valor:v })}/></td>
                   <td style={td}><input type="date" className="fin-cell" value={c.inicio || ""} onChange={e => set({ inicio:e.target.value })}
                     style={{ ...cellBase, color: c.inicio ? P.tinta : P.suave }}/></td>
+                  <td style={{ ...td, ...(c.fim ? { background:"#FDECEA" } : {}) }}>{c.fim
+                    ? <span style={{ display:"flex", alignItems:"center", gap:4, padding:"0 6px" }}>
+                        <input type="month" className="fin-cell" value={c.fim} onChange={e => set({ fim:e.target.value })} style={{ ...cellBase, width:110, color:P.vermelho, fontWeight:700 }}/>
+                        <button onClick={() => set({ fim:"" })} title="Voltou a ser cliente" style={{ border:"none", background:"none", color:P.roxo2, cursor:"pointer", fontFamily:FONT, fontSize:11, fontWeight:800, whiteSpace:"nowrap" }}>↺ reativar</button></span>
+                    : <button onClick={() => { const m = window.prompt(`Em que mês ${c.nome || "o cliente"} saiu? (mês/ano)`, `${mesHoje().slice(5)}/${mesHoje().slice(0, 4)}`);
+                        const x = (m || "").match(/^\s*(\d{1,2})\s*\/\s*(\d{4})\s*$/); if (m != null && !x) { setMsg("⚠️ Escreva o mês assim: 12/2026"); return; }
+                        if (x) { set({ fim:`${x[2]}-${pad(+x[1])}` }); setMsg(`✅ Contrato de ${c.nome} encerrado em ${MESES[+x[1] - 1].toLowerCase()}/${x[2]}. Saiu dos cartões e fica no Balanço ai.go.`); } }}
+                        style={{ border:`1px solid #F3C3BB`, background:"#fff", color:P.vermelho, borderRadius:7, margin:"3px 6px", padding:"3px 8px", fontFamily:FONT, fontSize:11, fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>Encerrar contrato</button>}</td>
                   <td style={td}><TextCell value={c.info} onChange={v => set({ info:v })}/></td>
                   <td style={{ ...td, borderRight:"none", textAlign:"center" }}>
                     <button className="fin-del" onClick={() => { if (!c.nome || window.confirm(`Tirar "${c.nome}" da lista de clientes?`)) onApagar(c.id); }}
@@ -3651,9 +3660,10 @@ const PAGTO_FOTO = ["Sinal", "Todas as fotos", "Foto Extra"];
 const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0] === n)?.[1] || (n === "Natal" && (corChip("servico", n) || "#C62828")) || "#9A94AC";
   const [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);   // cor muito clara (ex.: Ensaio) → usa a cor do texto do chip
   return .299 * r + .587 * g + .114 * bl > .8 ? (CHIPS.tipo.find(o => o[0] === n)?.[2] || "#7A6FA0") : c; };
-function BalancoFoto({ rows, ano, onPick, onVerLinhas }) {
+function BalancoFoto({ rows, ano, onPick, onVerLinhas, fotoNomes = [] }) {
+  const fotoSet = new Set(fotoNomes);
   // ensaios de Natal: receitas com Serviço "Natal" também entram, como tipo "Natal"
-  const rs = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal") && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
+  const rs = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao))) && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
   const tipoDe = r => PAGTO_FOTO.includes(r.tipo) ? r.tipo : r.servico === "Natal" ? "Natal" : (r.tipo || "Sem tipo");
   const meses = MESES.map((nome, m) => {
     const doMes = rs.filter(r => r.mes === mesKey(ano, m)), vistos = new Set(), tipos = {}, ids = {};
@@ -3708,81 +3718,145 @@ function BalancoFoto({ rows, ano, onPick, onVerLinhas }) {
   );
 }
 
-// ── 💜 Balanço ai.go: clientes de marketing que entraram e saíram ─────────────
-// Cliente ai.go = receita que não é Fotografia nem Natal. Entrou = primeiro mês pagando (ou voltou depois de 2 meses parado).
-// Saiu = pagou num mês e ficou os 2 meses seguintes sem pagar. Os nomes são comparados pela descrição da receita.
-function BalancoAigo({ rows, ano, onPick, onVerLinhas }) {
+// ── 🔗 Nomes das receitas ↔ clientes (para o Balanço ai.go) ──────────────────
+// fonético simples: Jackie / Jacke / Jaque / Jack ficam parecidos
+const fone = w => w.replace(/ck|qu|c(?=[aou])|q/g, "k").replace(/ie\b/g, "e").replace(/y/g, "i").replace(/ph/g, "f").replace(/w/g, "v").replace(/ss/g, "s").replace(/h/g, "").replace(/(.)\1/g, "$1");
+const distEd = (a, b) => { const d = Array.from({ length:a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+const palavras = n => semAcento(n).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(w => w.length > 1);
+const pareceNome = (a, b) => { const pa = palavras(a), pb = palavras(b); if (!pa.length || !pb.length) return false;
+  const f1 = fone(pa[0]), f2 = fone(pb[0]); if (f1 === f2 || (Math.min(f1.length, f2.length) >= 3 && distEd(f1, f2) <= 1)) return true;
+  return pa.some(x => x.length >= 5 && pb.includes(x)); };
+const ehReceitaAigo = r => r.secao === "receita" && r.servico !== "Fotografia" && r.servico !== "Natal" && r.descricao?.trim() && r.valor > 0;
+// de qual cliente é a receita (pelo nome ou pelos nomes juntados); null = de ninguém
+function mapaNomes(clientes) {
+  const m = {};
+  Object.entries(clientes).forEach(([id, c]) => { if (id.startsWith("_") || c.apagado) return; [semAcento(c.nome), ...(c.apelidos || [])].forEach(k => { if (k && !m[k]) m[k] = id; }); });
+  return m;
+}
+function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
+  const nomes = clientes._nomes || {}, foto = new Set(nomes.foto || []), ign = new Set(nomes.ign || []);
+  const ativos = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c })).sort((a, b) => a.nome.localeCompare(b.nome));
+  const mapa = mapaNomes(clientes);
+  const soltos = useMemo(() => {
+    const por = {};
+    rows.filter(ehReceitaAigo).forEach(r => { const k = semAcento(r.descricao); if (mapa[k] || foto.has(k) || ign.has(k)) return;
+      const x = por[k] = por[k] || { k, nome:r.descricao.trim(), meses:new Set(), ult:"" }; x.meses.add(r.mes); if (r.mes > x.ult) x.ult = r.mes; });
+    return Object.values(por).map(x => ({ ...x, sug: ativos.find(c => !c.fim && pareceNome(x.nome, c.nome))?.id || ativos.find(c => pareceNome(x.nome, c.nome))?.id || "" }))
+      .sort((a, b) => (!a.sug) - (!b.sug) || (a.sug || "").localeCompare(b.sug || "") || b.ult.localeCompare(a.ult));
+  }, [rows, clientes]);
+  const [esc, setEsc] = useState(() => Object.fromEntries(soltos.map(x => [x.k, x.sug])));
+  const nomeCli = id => clientes[id]?.nome || "";
+  function salvar() {
+    const porCli = {}, nf = [], ni = []; let n = 0;
+    Object.entries(esc).forEach(([k, v]) => { if (!v) return; n++; if (v === "_foto") nf.push(k); else if (v === "_ign") ni.push(k); else (porCli[v] = porCli[v] || []).push(k); });
+    Object.entries(porCli).forEach(([id, ks]) => onSalvarCliente(id, { ...clientes[id], apelidos:[...new Set([...(clientes[id].apelidos || []), ...ks])] }));
+    if (nf.length || ni.length) onSalvarCliente("_nomes", { foto:[...foto, ...nf], ign:[...ign, ...ni] });
+    setMsg(n ? `🔗 ${n} nome${n > 1 ? "s" : ""} guardado${n > 1 ? "s" : ""}. O Balanço ai.go já usa.` : "Nenhum nome escolhido."); onFechar();
+  }
+  const sel = { fontFamily:FONT, fontSize:12, fontWeight:700, border:`1.5px solid ${P.lilas}`, borderRadius:8, padding:"4px 6px", color:P.roxo, background:P.papel, maxWidth:"100%" };
+  const juntados = ativos.filter(c => (c.apelidos || []).length);
+  return (
+    <Janela titulo="🔗 Juntar nomes das receitas" onFechar={onFechar} largura={720}>
+      <div style={{ fontSize:12.5, color:P.suave, marginBottom:10, lineHeight:1.5 }}>Diga de qual cliente é cada nome que aparece nas receitas. Já deixei escolhido o cliente com nome parecido. Confira e troque o que estiver errado.
+        Só precisa fazer uma vez.</div>
+      {!soltos.length ? <div style={{ padding:"14px 0", fontSize:13, color:P.verde, fontWeight:700 }}>✅ Todos os nomes das receitas já estão ligados a um cliente.</div> :
+        soltos.map(x => (
+          <div key={x.k} style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 0", borderBottom:`1px solid ${P.linha}`, flexWrap:"wrap",
+            background: esc[x.k] && esc[x.k][0] !== "_" ? "#F6FBF7" : "transparent" }}>
+            <span style={{ flex:"1 1 200px", minWidth:0 }}><b style={{ fontSize:13 }}>{x.nome}</b>
+              <span style={{ display:"block", fontSize:10.5, color:P.suave }}>{x.meses.size} {x.meses.size > 1 ? "meses" : "mês"} · último: {MESES[+x.ult.slice(5) - 1].slice(0, 3).toLowerCase()}/{x.ult.slice(2, 4)}</span></span>
+            <select value={esc[x.k] || ""} onChange={e => setEsc(o => ({ ...o, [x.k]: e.target.value }))} style={sel}>
+              <option value="">— deixar para depois —</option>
+              <optgroup label="É do cliente">{ativos.map(c => <option key={c.id} value={c.id}>{c.nome}{c.fim ? " (encerrado)" : ""}</option>)}</optgroup>
+              <option value="_foto">📸 É de fotografia</option>
+              <option value="_ign">🚫 Não é cliente da lista (ignorar)</option>
+            </select>
+          </div>))}
+      {juntados.length > 0 && <details style={{ marginTop:12, fontSize:12 }}><summary style={{ cursor:"pointer", color:P.roxo2, fontWeight:700 }}>Nomes já juntados ({juntados.length} clientes)</summary>
+        {juntados.map(c => <div key={c.id} style={{ display:"flex", gap:8, alignItems:"center", padding:"4px 0", flexWrap:"wrap" }}><b>{c.nome}:</b>
+          {(c.apelidos || []).map(k => <span key={k} style={{ background:P.lilasClaro, borderRadius:999, padding:"2px 8px", fontSize:11 }}>{k}
+            <button onClick={() => onSalvarCliente(c.id, { ...clientes[c.id], apelidos:(c.apelidos || []).filter(x => x !== k) })} title="Separar este nome"
+              style={{ border:"none", background:"none", color:P.vermelho, cursor:"pointer", fontSize:11, padding:"0 0 0 4px" }}>✕</button></span>)}</div>)}</details>}
+      {((nomes.foto || []).length + (nomes.ign || []).length) > 0 && <div style={{ fontSize:11, color:P.suave, marginTop:8 }}>
+        {(nomes.foto || []).length} nome(s) marcados como fotografia e {(nomes.ign || []).length} ignorados.{" "}
+        <button onClick={() => onSalvarCliente("_nomes", { foto:[], ign:[] })} style={{ border:"none", background:"none", color:P.roxo2, cursor:"pointer", fontFamily:FONT, fontSize:11, textDecoration:"underline", padding:0 }}>voltar a perguntar sobre eles</button></div>}
+      {soltos.length > 0 && <div style={{ display:"flex", justifyContent:"flex-end", gap:8, marginTop:12 }}>
+        <Btn onClick={onFechar}>Cancelar</Btn><Btn primary onClick={salvar}>Salvar escolhas</Btn></div>}
+    </Janela>
+  );
+}
+
+// ── 💜 Balanço ai.go: baseado na lista de Clientes ──────────────────────────
+// Ativo no mês = já tinha começado (Início do contrato) e não tinha encerrado. Pagou = tem receita com o nome do cliente (ou um nome juntado).
+function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, setMsg }) {
+  const [juntar, setJuntar] = useState(false);
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
-  const desloca = (k, n) => { const [y, m] = k.split("-").map(Number), d = new Date(y, m - 1 + n, 1); return mesKey(d.getFullYear(), d.getMonth()); };
-  const rs = rows.filter(r => r.secao === "receita" && r.servico !== "Fotografia" && r.servico !== "Natal" && r.descricao?.trim() && r.valor > 0);
-  const cli = {};   // nome normalizado → { nome, meses: { "2026-12": [ids] } }
-  [...rs].sort((a, b) => a.mes.localeCompare(b.mes)).forEach(r => { const k = semAcento(r.descricao);
-    const c = cli[k] = cli[k] || { nome:r.descricao.trim(), meses:{} }; c.nome = r.descricao.trim(); (c.meses[r.mes] = c.meses[r.mes] || []).push(r.id); });
-  const lista = Object.values(cli), inicio = rs.reduce((a, r) => !a || r.mes < a ? r.mes : a, "");
-  const pagou = (c, k) => !!c.meses[k];
+  const cls = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado && c.nome?.trim()).map(([id, c]) => ({ id, ...c, ini:(c.inicio || "").slice(0, 7) }));
+  const mapa = mapaNomes(clientes), nomes = clientes._nomes || {}, foto = new Set(nomes.foto || []), ign = new Set(nomes.ign || []);
+  const pag = {};   // "id|2026-12" → [ids das receitas]
+  let soltos = new Set();
+  rows.filter(ehReceitaAigo).forEach(r => { const k = semAcento(r.descricao), id = mapa[k];
+    if (id) (pag[`${id}|${r.mes}`] = pag[`${id}|${r.mes}`] || []).push(r.id); else if (!foto.has(k) && !ign.has(k)) soltos.add(k); });
+  const ativoEm = (c, k) => (!c.ini || c.ini <= k) && (!c.fim || c.fim > k);
   const meses = MESES.map((nome, m) => {
-    const k = mesKey(ano, m), futuro = k > mesAtual, ant = desloca(k, -1), prox = desloca(k, 1);
-    const pag = lista.filter(c => pagou(c, k));
-    const entrou = k > inicio ? pag.filter(c => !pagou(c, ant) && !pagou(c, desloca(k, -2))) : [];
-    const deAnt = k > inicio ? lista.filter(c => pagou(c, ant) && !pagou(c, k)) : [];
-    const saiu = futuro ? [] : deAnt.filter(c => prox < mesAtual ? !pagou(c, prox) : false);
-    const espera = futuro ? [] : deAnt.filter(c => prox >= mesAtual && !pagou(c, prox));
-    const valor = rs.filter(r => r.mes === k).reduce((t, r) => t + r.valor, 0);
-    return { nome, m, k, ant, futuro, pag, entrou, saiu, espera, valor };
+    const k = mesKey(ano, m), futuro = k > mesAtual;
+    const at = cls.filter(c => ativoEm(c, k));
+    const pagaram = at.filter(c => pag[`${c.id}|${k}`]), faltam = at.filter(c => !pag[`${c.id}|${k}`]);
+    return { nome, m, k, futuro, at, pagaram, faltam, entrou: cls.filter(c => c.ini === k), saiu: cls.filter(c => c.fim === k),
+      valor: at.reduce((t, c) => t + (c.valor || 0), 0) };
   });
-  const comDados = meses.filter(d => !d.futuro && d.pag.length);
-  const ultimo = comDados[comDados.length - 1], primeiro = comDados[0];
-  const unicos = arr => [...new Map(arr.map(c => [semAcento(c.nome), c])).values()];
-  const entraram = unicos(meses.flatMap(d => d.entrou)), sairam = unicos(meses.flatMap(d => d.saiu));
-  const valor = meses.reduce((t, d) => t + d.valor, 0);
-  const mx = Math.max(1, ...meses.map(d => d.pag.length));
-  const nomes = arr => arr.slice(0, 3).map(c => c.nome).join(", ") + (arr.length > 3 ? "…" : "");
+  const agora = cls.filter(c => ativoEm(c, mesAtual)), semInicio = cls.filter(c => !c.ini && !c.fim);
+  const entraram = meses.flatMap(d => d.entrou), sairam = meses.flatMap(d => d.saiu);
+  const dAtual = meses.find(d => d.k === mesAtual);
+  const nomesTxt = arr => arr.slice(0, 4).map(c => c.nome).join(", ") + (arr.length > 4 ? "…" : "");
+  const [abertos, setAbertos] = useState(() => new Set());
   const kpi = (l, v, sub, cor = P.roxo) => <div style={{ flex:"1 1 180px", background:"#F7F4FD", borderRadius:12, padding:"10px 14px", minWidth:0 }}>
     <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
     <div style={{ fontSize:19, fontWeight:900, color:cor, marginTop:2 }}>{v}</div>
     <div style={{ fontSize:11, color:P.suave, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={sub}>{sub}</div></div>;
-  const ver = (m, c, k, txt) => onVerLinhas ? onVerLinhas(m, c.meses[k] || [], txt) : onPick && onPick(m);
-  const chip = (c, tipo, d) => {
-    const st = { in:["#E6F5EA", P.verde, "+ "], out:["#FDECEA", P.vermelho, "− "], esp:["#FFF4E0", "#8A6500", "⏳ "] }[tipo];
-    const k = tipo === "in" ? d.k : d.ant, m = +k.slice(5) - 1;
-    return <button key={tipo + c.nome} onClick={e => { e.stopPropagation(); if (k.startsWith(`${ano}-`)) ver(m, c, k, `${c.nome} em ${MESES[m].toLowerCase()}`); }}
-      title={tipo === "in" ? `Ver a receita de ${c.nome}` : `Ver o último pagamento de ${c.nome}`} style={{ display:"block", width:"100%", textAlign:"left", border:"none",
-      fontFamily:FONT, fontSize:11, fontWeight:700, padding:"3px 7px", borderRadius:6, marginTop:4, background:st[0], color:st[1], cursor:"pointer" }}>
-      {st[2]}{c.nome}{tipo === "esp" ? (d.k === mesAtual ? " ainda não pagou" : " sem pagar desde " + MESES[m].toLowerCase().slice(0, 3)) : ""}</button>;
-  };
+  const chip = (txt, tipo, onClick, key) => { const st = { in:["#E6F5EA", P.verde], out:["#FDECEA", P.vermelho], esp:["#FFF4E0", "#8A6500"] }[tipo];
+    return <button key={key || txt} onClick={e => { e.stopPropagation(); onClick && onClick(); }} style={{ display:"block", width:"100%", textAlign:"left", border:"none", fontFamily:FONT,
+      fontSize:11, fontWeight:700, padding:"3px 7px", borderRadius:6, marginTop:4, background:st[0], color:st[1], cursor: onClick ? "pointer" : "default" }}>{txt}</button>; };
+  const aviso = (txt, botao, acao) => <div style={{ margin:"12px 16px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"9px 14px", fontSize:12.5,
+    display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}><span style={{ flex:"1 1 300px" }}>{txt}</span>{botao && <Btn primary onClick={acao}>{botao}</Btn>}</div>;
   return (
     <div style={caixaBloco}>
-      <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · clientes de marketing (tudo que não é Fotografia nem Natal)`}/>
-      {!comDados.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Nenhuma receita de marketing em {ano}.</div> : <>
+      <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · baseado na aba Clientes`}>
+        <HeadBtn onClick={() => setJuntar(true)}>🔗 Juntar nomes{soltos.size ? ` (${soltos.size})` : ""}</HeadBtn></Cabeca>
+      {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
+      {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
+      {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> ({nomesTxt(semInicio)}). Preencha em 👥 Clientes → ☰ Editar para aparecer em “entrou”.</>)}
       <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
-        {kpi(`Clientes em ${ultimo.nome.toLowerCase()}`, ultimo.pag.length, primeiro !== ultimo ? `começou o ano com ${primeiro.pag.length}` : "")}
-        {kpi(`Entraram em ${ano}`, `+${entraram.length}`, nomes(entraram) || "ninguém novo", P.verde)}
-        {kpi(`Saíram em ${ano}`, sairam.length ? `−${sairam.length}` : "0", nomes(sairam) || "ninguém saiu 🎉", sairam.length ? P.vermelho : P.verde)}
-        {kpi("Entrou com marketing", brl(valor), `média ${brl(valor / comDados.length)} por mês`)}
+        {kpi("Clientes ativos", agora.length, `${brl(agora.reduce((t, c) => t + (c.valor || 0), 0))} por mês`)}
+        {kpi(`Entraram em ${ano}`, `+${entraram.length}`, nomesTxt(entraram) || "ninguém com início neste ano", P.verde)}
+        {kpi(`Saíram em ${ano}`, sairam.length ? `−${sairam.length}` : "0", nomesTxt(sairam) || "ninguém encerrou 🎉", sairam.length ? P.vermelho : P.verde)}
+        {dAtual && kpi(`Pagaram ${dAtual.nome.toLowerCase()}`, `${dAtual.pagaram.length} de ${dAtual.at.length}`,
+          dAtual.faltam.length ? `faltam ${brl(dAtual.faltam.reduce((t, c) => t + (c.valor || 0), 0))}` : "todos pagaram ✓", dAtual.faltam.length ? P.roxo : P.verde)}
       </div>
-      <div style={{ fontWeight:900, fontSize:13, color:P.roxo, padding:"2px 16px 6px" }}>Clientes pagando em cada mês</div>
-      <div style={{ display:"flex", alignItems:"flex-end", gap:8, height:110, padding:"0 16px" }}>
-        {meses.map(d => <div key={d.m} onClick={() => onPick && onPick(d.m)} title={`${d.nome}: ${d.pag.length} clientes`} style={{ flex:1, display:"flex", flexDirection:"column",
-          alignItems:"center", justifyContent:"flex-end", height:"100%", fontSize:11, fontWeight:800, cursor:"pointer", opacity: d.futuro ? .35 : 1 }}>
-          {d.pag.length || ""}<i style={{ display:"block", width:"100%", height: d.pag.length / mx * 84, minHeight: d.pag.length ? 3 : 0, marginTop:3, borderRadius:"6px 6px 0 0",
-            background: d === ultimo ? P.roxo2 : "#B9A6EC" }}/></div>)}
-      </div>
-      <div style={{ display:"flex", gap:8, padding:"4px 16px 12px" }}>{meses.map(d => <span key={d.m} style={{ flex:1, textAlign:"center", fontSize:11, color:P.suave, fontWeight:700 }}>{d.nome.slice(0, 3)}</span>)}</div>
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))", gap:10, padding:"0 16px 16px" }}>
-        {meses.filter(d => !d.futuro).map(d => (
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))", gap:10, padding:"0 16px 16px" }}>
+        {meses.filter(d => !d.futuro && (d.at.length || d.saiu.length)).map(d => {
+          const pct = d.at.length ? d.pagaram.length / d.at.length * 100 : 0, aberto = abertos.has(d.k), lim = aberto ? 99 : 3;
+          return (
           <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`}
-            style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, cursor:"pointer", opacity: d.pag.length ? 1 : .55 }}>
+            style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, cursor:"pointer" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
-              {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.pag.length || "—"}</b></div>
-            {d.entrou.map(c => chip(c, "in", d))}{d.saiu.map(c => chip(c, "out", d))}{d.espera.map(c => chip(c, "esp", d))}
-            {!d.entrou.length && !d.saiu.length && !d.espera.length && d.pag.length > 0 && <div style={{ fontSize:11, color:P.suave, marginTop:4 }}>{d.k === inicio ? "primeiro mês com dados" : "sem mudança"}</div>}
-            {d.valor > 0 && <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)}</div>}
-          </div>
-        ))}
+              {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.at.length}</b></div>
+            <div style={{ fontSize:11, fontWeight:800, color: pct === 100 ? P.verde : "#1E7B34", marginTop:2 }}>{d.pagaram.length} de {d.at.length} pagaram</div>
+            <div style={{ height:6, background:"#E3F3E7", borderRadius:4, overflow:"hidden", margin:"3px 0 2px" }}><i style={{ display:"block", height:"100%", width:`${pct}%`, background:"#1E9E4A" }}/></div>
+            {d.entrou.map(c => chip(`+ ${c.nome}`, "in", pag[`${c.id}|${d.k}`] && (() => onVerLinhas(d.m, pag[`${c.id}|${d.k}`], `${c.nome} em ${d.nome.toLowerCase()}`)), "in" + c.id))}
+            {d.saiu.map(c => chip(`− ${c.nome} (encerrou)`, "out", null, "out" + c.id))}
+            {d.faltam.slice(0, lim).map(c => chip(`⏳ ${c.nome} ${d.k === mesAtual ? "ainda não pagou" : "não pagou"}`, "esp", null, "f" + c.id))}
+            {d.faltam.length > 3 && <button onClick={e => { e.stopPropagation(); setAbertos(s => { const n = new Set(s); n.has(d.k) ? n.delete(d.k) : n.add(d.k); return n; }); }}
+              style={{ border:"none", background:"none", padding:"3px 0 0", fontFamily:FONT, fontSize:11, fontWeight:700, color:P.roxo2, cursor:"pointer" }}>
+              {aberto ? "ver menos" : `+ ${d.faltam.length - 3} (ver todos)`}</button>}
+            <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)} por mês</div>
+          </div>); })}
       </div>
-      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Entrou = primeiro mês pagando (ou voltou depois de 2 meses parado). Saiu = ficou 2 meses seguidos sem pagar; um atraso de um mês não conta.
-        Os nomes vêm da descrição da receita: se o mesmo cliente estiver escrito de dois jeitos, arrume na receita. Clique num nome para ver a receita grifada.</div>
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}><b>Entrou</b> = mês do “Início do contrato”. <b>Saiu</b> = mês em que você encerrou o contrato (👥 Clientes → ☰ Editar).
+        <b> Pagou</b> = tem receita no mês com o nome do cliente ou com um nome juntado em 🔗 Juntar nomes.</div>
       </>}
+      {juntar && <JuntarNomes clientes={clientes} rows={rows} onSalvarCliente={onSalvarCliente} setMsg={setMsg} onFechar={() => setJuntar(false)}/>}
     </div>
   );
 }
@@ -3989,8 +4063,8 @@ function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCl
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
-  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
-  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
+  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} setMsg={setMsg}/></div>;
+  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <DatasTematicas rows={rows} ano={ano} onPick={onPick} clientes={clientes} onSalvarDatas={l => onCliente("_datas", { info: l.join("|") })}
