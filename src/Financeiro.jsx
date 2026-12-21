@@ -3645,6 +3645,65 @@ function GastosMaringa({ rows, ano, onPick }) {
 }
 
 
+// ── 📸 Balanço da fotografia: quantos ensaios por mês e de quais tipos ─────────
+// Conta as receitas de Fotografia. Sinal, Todas as fotos e Foto Extra são pagamentos (entram no valor, não contam como ensaio).
+const PAGTO_FOTO = ["Sinal", "Todas as fotos", "Foto Extra"];
+const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0] === n)?.[1] || "#9A94AC";
+  const [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);   // cor muito clara (ex.: Ensaio) → usa a cor do texto do chip
+  return .299 * r + .587 * g + .114 * bl > .8 ? (CHIPS.tipo.find(o => o[0] === n)?.[2] || "#7A6FA0") : c; };
+function BalancoFoto({ rows, ano, onPick }) {
+  const rs = rows.filter(r => r.secao === "receita" && r.servico === "Fotografia" && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
+  const meses = MESES.map((nome, m) => {
+    const doMes = rs.filter(r => r.mes === mesKey(ano, m)), vistos = new Set(), tipos = {};
+    doMes.forEach(r => { const t = r.tipo || "Sem tipo"; if (PAGTO_FOTO.includes(t)) return;
+      const k = `${semAcento(r.descricao) || r.id}|${t}`; if (vistos.has(k)) return; vistos.add(k); tipos[t] = (tipos[t] || 0) + 1; });
+    return { nome, m, tipos, n: Object.values(tipos).reduce((a, b) => a + b, 0), valor: doMes.reduce((t, r) => t + (r.valor || 0), 0) };
+  });
+  const total = meses.reduce((t, d) => t + d.n, 0), valor = meses.reduce((t, d) => t + d.valor, 0);
+  const porTipo = {}; meses.forEach(d => Object.entries(d.tipos).forEach(([t, n]) => { porTipo[t] = (porTipo[t] || 0) + n; }));
+  const rank = Object.entries(porTipo).sort((a, b) => (a[0] === "Sem tipo") - (b[0] === "Sem tipo") || b[1] - a[1]);
+  const mxT = Math.max(1, ...rank.map(x => x[1]));
+  const top = meses.reduce((a, d) => d.n > (a?.n || 0) ? d : a, null);
+  const ativos = meses.filter(d => d.n > 0).length;
+  const kpi = (l, v, sub) => <div style={{ flex:"1 1 180px", background:"#F7F4FD", borderRadius:12, padding:"10px 14px" }}>
+    <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
+    <div style={{ fontSize:19, fontWeight:900, color:P.roxo, marginTop:2 }}>{v}</div><div style={{ fontSize:11, color:P.suave }}>{sub}</div></div>;
+  return (
+    <div style={caixaBloco}>
+      <Cabeca titulo="📸 Balanço da fotografia" sub={String(ano)}/>
+      {!rs.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Nenhuma receita de Fotografia em {ano}. Nas Receitas, escolha "Fotografia" em Serviço e o tipo do ensaio na coluna Fotografia.</div> : <>
+      <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
+        {kpi(`Ensaios em ${ano}`, total, ativos ? `média de ${(total / ativos).toFixed(1).replace(".", ",")} por mês` : "")}
+        {kpi("Mês com mais ensaios", top ? top.nome : "—", top ? `${top.n} ensaio${top.n > 1 ? "s" : ""}` : "")}
+        {kpi("Tipo mais feito", rank[0]?.[0] || "—", rank[0] ? `${rank[0][1]} de ${total}` : "")}
+        {kpi("Entrou com fotografia", brl(valor), total ? `ticket médio ${brl(valor / total)}` : "com sinais e fotos extras")}
+      </div>
+      {rank.length > 0 && <div style={{ padding:"2px 16px 10px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo, marginBottom:6 }}>Tipos de ensaio no ano</div>
+        {rank.map(([t, n]) => <div key={t} style={{ display:"flex", alignItems:"center", gap:8, fontSize:12.5, margin:"6px 0" }}>
+          <span style={{ width:100, flexShrink:0 }}>{t}</span>
+          <span style={{ height:12, borderRadius:4, background:corTipo(t), width:`calc(${n / mxT} * (100% - 210px))`, minWidth:6 }}/>
+          <b>{n}</b><span style={{ color:P.suave, fontSize:11 }}>{(n / total * 100).toFixed(0)}%</span></div>)}
+      </div>}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))", gap:10, padding:"6px 16px 16px" }}>
+        {meses.map(d => (
+          <button key={d.m} onClick={() => onPick && onPick(d.m)} title={`Abrir ${d.nome}`} style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, background:P.papel,
+            textAlign:"left", fontFamily:FONT, color:P.tinta, cursor:"pointer", opacity: d.n || d.valor ? 1 : .55, display:"flex", flexDirection:"column" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
+              {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.n || "—"}</b></div>
+            {Object.entries(d.tipos).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const c = corTipo(t); return (
+              <div key={t} style={{ display:"flex", justifyContent:"space-between", fontSize:11, marginTop:4, padding:"2px 7px", borderRadius:6, fontWeight:700, background:`${c}22`, color:c }}>
+                <span>{t}</span><span>{n}</span></div>); })}
+            {d.valor > 0 && <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)}</div>}
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia). Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num mês para abrir.</div>
+      </>}
+    </div>
+  );
+}
+
 // ── 🎄 Datas temáticas (Natal, Páscoa, Dia das Mães…): quanto custou, quanto entrou e o que sobrou ──
 const DATAS_PADRAO = ["Natal", "Páscoa", "Dia das Mães", "Dia dos Pais", "Dia das Crianças"];
 const ICONE_DATA = { natal:"🎄", pascoa:"🐰", "dia das maes":"💐", "dia dos pais":"👔", "dia das criancas":"🧸", "dia dos namorados":"💘", carnaval:"🎭", halloween:"🎃", "black friday":"🛍️", "festa junina":"🌽" };
@@ -3811,7 +3870,7 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
   );
 }
 
-const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"]];
+const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço"]];
 function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta, setMsg, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
@@ -3847,6 +3906,7 @@ function Geral({ rows, ano, onPick, clientes, onCliente, onApagarCliente, onMeta
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
+  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <DatasTematicas rows={rows} ano={ano} onPick={onPick} clientes={clientes} onSalvarDatas={l => onCliente("_datas", { info: l.join("|") })}
