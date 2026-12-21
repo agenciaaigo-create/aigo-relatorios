@@ -3802,12 +3802,17 @@ function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
 function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, setMsg }) {
   const [juntar, setJuntar] = useState(false);
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
-  const cls = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado && c.nome?.trim()).map(([id, c]) => ({ id, ...c, ini:(c.inicio || "").slice(0, 7) }));
   const mapa = mapaNomes(clientes), nomes = clientes._nomes || {}, foto = new Set(nomes.foto || []), ign = new Set(nomes.ign || []);
-  const pag = {};   // "id|2026-12" → [ids das receitas]
-  let soltos = new Set();
-  rows.filter(ehReceitaAigo).forEach(r => { const k = semAcento(r.descricao), id = mapa[k];
-    if (id) (pag[`${id}|${r.mes}`] = pag[`${id}|${r.mes}`] || []).push(r.id); else if (!foto.has(k) && !ign.has(k)) soltos.add(k); });
+  const pag = {}, primeiro = {};   // "id|2026-12" → [ids das receitas]; id → 1º mês com pagamento
+  let soltos = new Set(), inicioDados = "";
+  rows.filter(ehReceitaAigo).forEach(r => { const k = semAcento(r.descricao), id = mapa[k]; if (!inicioDados || r.mes < inicioDados) inicioDados = r.mes;
+    if (id) { (pag[`${id}|${r.mes}`] = pag[`${id}|${r.mes}`] || []).push(r.id); if (!primeiro[id] || r.mes < primeiro[id]) primeiro[id] = r.mes; }
+    else if (!foto.has(k) && !ign.has(k)) soltos.add(k); });
+  // sem "Início do contrato": usa o 1º mês em que pagou (se for o 1º mês com dados no site, não dá para saber: conta desde sempre)
+  const cls = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado && c.nome?.trim()).map(([id, c]) => {
+    const ini = (c.inicio || "").slice(0, 7) || (primeiro[id] && primeiro[id] > inicioDados ? primeiro[id] : "");
+    return { id, ...c, ini, iniAuto: !c.inicio && !!ini };
+  });
   const ativoEm = (c, k) => (!c.ini || c.ini <= k) && (!c.fim || c.fim > k);
   const meses = MESES.map((nome, m) => {
     const k = mesKey(ano, m), futuro = k > mesAtual;
@@ -3816,7 +3821,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
     return { nome, m, k, futuro, at, pagaram, faltam, entrou: cls.filter(c => c.ini === k), saiu: cls.filter(c => c.fim === k),
       valor: at.reduce((t, c) => t + (c.valor || 0), 0) };
   });
-  const agora = cls.filter(c => ativoEm(c, mesAtual)), semInicio = cls.filter(c => !c.ini && !c.fim);
+  const agora = cls.filter(c => ativoEm(c, mesAtual)), semInicio = cls.filter(c => !c.ini && !c.fim && !primeiro[c.id]);
   const entraram = meses.flatMap(d => d.entrou), sairam = meses.flatMap(d => d.saiu);
   const dAtual = meses.find(d => d.k === mesAtual);
   const nomesTxt = arr => arr.slice(0, 4).map(c => c.nome).join(", ") + (arr.length > 4 ? "…" : "");
@@ -3836,7 +3841,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
         <HeadBtn onClick={() => setJuntar(true)}>🔗 Juntar nomes{soltos.size ? ` (${soltos.size})` : ""}</HeadBtn></Cabeca>
       {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
       {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
-      {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> ({nomesTxt(semInicio)}). Preencha em 👥 Clientes → ☰ Editar para aparecer em “entrou”.</>)}
+      {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> e sem nenhuma receita ligada ({nomesTxt(semInicio)}). Preencha o início em 👥 Clientes → ☰ Editar ou junte o nome em 🔗 Juntar nomes.</>)}
       <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
         {kpi("Clientes ativos", agora.length, `${brl(agora.reduce((t, c) => t + (c.valor || 0), 0))} por mês`)}
         {kpi(`Entraram em ${ano}`, `+${entraram.length}`, nomesTxt(entraram) || "ninguém com início neste ano", P.verde)}
@@ -3863,7 +3868,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
             <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)} por mês</div>
           </div>); })}
       </div>
-      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}><b>Entrou</b> = mês do “Início do contrato”. <b>Saiu</b> = mês em que você encerrou o contrato (👥 Clientes → ☰ Editar).
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}><b>Entrou</b> = mês do “Início do contrato” (se estiver vazio, o mês do primeiro pagamento). <b>Saiu</b> = mês em que você encerrou o contrato (👥 Clientes → ☰ Editar).
         <b> Pagou</b> = tem receita no mês com o nome do cliente ou com um nome juntado em 🔗 Juntar nomes.</div>
       </>}
       {juntar && <JuntarNomes clientes={clientes} rows={rows} onSalvarCliente={onSalvarCliente} setMsg={setMsg} onFechar={() => setJuntar(false)}/>}
