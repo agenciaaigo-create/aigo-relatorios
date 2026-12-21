@@ -283,6 +283,28 @@ body{font-family:'Montserrat',sans-serif;background:${CREAM};color:${TEXT};width
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800;900&display=swap');`;
 const BASE = `${FONTS}*{box-sizing:border-box;margin:0;padding:0}::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:rgba(160,100,255,.2);border-radius:4px}input::placeholder,textarea::placeholder{color:rgba(255,255,255,.18)}`;
 
+// ── ☁️ Envio dos relatórios para o app ai.go 2027 (que guarda no Notion) ──
+const APP2027 = "https://aigo-clientes.vercel.app/api/metricas";
+const SENHA27 = "aigo27-senha-relatorios";
+// Só os números e textos do relatório (sem a lista de posts e os dias dos stories)
+const itemNuvem = (cliente, mesAno, d) => ({ cliente, mesAno,
+  dados: Object.fromEntries(Object.entries(d || {}).filter(([, v]) => typeof v === "string" || typeof v === "number")) });
+async function enviar2027(itens, perguntar) {
+  let senha = localStorage.getItem(SENHA27) || "";
+  if (!senha && perguntar) senha = (window.prompt("Digite a senha do app ai.go 2027 (só é pedida na primeira vez):") || "").trim();
+  if (!senha) return null;
+  let salvos = 0; const semCliente = new Set(), semMes = [];
+  for (let i = 0; i < itens.length; i += 15) {
+    const r = await fetch(APP2027, { method: "POST", headers: { "Content-Type": "application/json", "x-senha": senha }, body: JSON.stringify({ itens: itens.slice(i, i + 15) }) });
+    if (r.status === 401) { localStorage.removeItem(SENHA27); throw new Error("senha incorreta. Clique em enviar de novo e digite a senha do app ai.go 2027."); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "erro " + r.status);
+    salvos += j.salvos || 0; (j.semCliente || []).forEach(n => semCliente.add(n)); semMes.push(...(j.semMes || []));
+  }
+  localStorage.setItem(SENHA27, senha);
+  return { salvos, semCliente: [...semCliente], semMes };
+}
+
 export default function App() {
   const [screen, setScreen] = useState("home");
   const [clientIdx, setClientIdx] = useState(0);
@@ -295,6 +317,23 @@ export default function App() {
   const [reading, setReading] = useState(false);
   const [readMsg, setReadMsg] = useState("");
   const fileRef = useRef();
+  const [nuvemMsg, setNuvemMsg] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  async function enviarTudo() {
+    const itens = [];
+    Object.entries(data).forEach(([i, meses]) => Object.entries(meses || {}).forEach(([mesAno, d]) => { if (CLIENTS[i]) itens.push(itemNuvem(CLIENTS[i], mesAno, d)); }));
+    if (!itens.length) { setNuvemMsg("Não há relatórios salvos neste navegador."); return; }
+    setEnviando(true); setNuvemMsg(`☁️ Enviando ${itens.length} relatórios…`);
+    try {
+      const r = await enviar2027(itens, true);
+      if (!r) setNuvemMsg("");
+      else setNuvemMsg(`✅ ${r.salvos} relatórios guardados no app ai.go 2027.`
+        + (r.semCliente.length ? ` Sem cliente com o mesmo nome no app: ${r.semCliente.join(", ")}.` : "")
+        + (r.semMes.length ? ` Sem mês reconhecido: ${r.semMes.join(", ")}.` : ""));
+    } catch (e) { setNuvemMsg("⚠️ Não enviou: " + e.message); }
+    setEnviando(false);
+  }
 
   useEffect(() => {
     localStorage.setItem("aigo-data", JSON.stringify(data));
@@ -379,6 +418,10 @@ export default function App() {
   function handleSave() {
     if(!form.mesAno) return;
     setData(d => ({...d, [clientIdx]: {...(d[clientIdx]||{}), [form.mesAno]: {...form}}}));
+    // Também guarda no app ai.go 2027 (só se a senha já foi digitada uma vez)
+    enviar2027([itemNuvem(cName, form.mesAno, form)], false)
+      .then(r => r && setNuvemMsg(r.salvos ? `☁️ ${cName} · ${form.mesAno} guardado no app ai.go 2027.` : ""))
+      .catch(e => setNuvemMsg("⚠️ Não foi para o app ai.go 2027: " + e.message));
   }
 
   function handleGenPDF(d) {
@@ -442,6 +485,14 @@ export default function App() {
         <div style={{marginBottom:24}}>
           <div style={{fontWeight:800,fontSize:26,letterSpacing:"-.02em",marginBottom:4}}>Selecione o cliente</div>
           <div style={{fontSize:12,fontWeight:500,color:"rgba(255,255,255,.3)"}}>Escolha para inserir dados e gerar o relatório em PDF</div>
+          <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
+            <button onClick={enviarTudo} disabled={enviando}
+              style={{background:"rgba(255,255,255,.06)",border:"1px solid rgba(255,255,255,.14)",borderRadius:10,padding:"8px 14px",
+                color:"#fff",fontFamily:"'Montserrat',sans-serif",fontSize:12,fontWeight:700,cursor:enviando?"wait":"pointer"}}>
+              {enviando ? "Enviando…" : "☁️ Enviar tudo para o app ai.go 2027"}
+            </button>
+            {nuvemMsg && <span style={{fontSize:12,color:"rgba(255,255,255,.6)",maxWidth:620}}>{nuvemMsg}</span>}
+          </div>
         </div>
         <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="🔍  Buscar cliente..."
           style={{background:"rgba(255,255,255,.05)",border:"1px solid rgba(255,255,255,.09)",borderRadius:10,
