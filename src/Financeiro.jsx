@@ -3741,7 +3741,8 @@ function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
   const soltos = useMemo(() => {
     const por = {};
     rows.filter(ehReceitaAigo).forEach(r => { const k = semAcento(r.descricao); if (mapa[k] || foto.has(k) || ign.has(k)) return;
-      const x = por[k] = por[k] || { k, nome:r.descricao.trim(), meses:new Set(), ult:"" }; x.meses.add(r.mes); if (r.mes > x.ult) x.ult = r.mes; });
+      const x = por[k] = por[k] || { k, nome:r.descricao.trim(), meses:new Set(), ult:"", valor:0, servico:"" }; x.meses.add(r.mes);
+      if (r.mes >= x.ult) { x.ult = r.mes; x.valor = r.valor; x.servico = r.servico || x.servico; } });
     return Object.values(por).map(x => ({ ...x, sug: ativos.find(c => !c.fim && pareceNome(x.nome, c.nome))?.id || ativos.find(c => pareceNome(x.nome, c.nome))?.id || "" }))
       .sort((a, b) => (!a.sug) - (!b.sug) || (a.sug || "").localeCompare(b.sug || "") || b.ult.localeCompare(a.ult));
   }, [rows, clientes]);
@@ -3749,16 +3750,24 @@ function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
   const nomeCli = id => clientes[id]?.nome || "";
   function salvar() {
     const porCli = {}, nf = [], ni = []; let n = 0;
-    Object.entries(esc).forEach(([k, v]) => { if (!v) return; n++; if (v === "_foto") nf.push(k); else if (v === "_ign") ni.push(k); else (porCli[v] = porCli[v] || []).push(k); });
+    // se o 1º pagamento é o 1º mês com dados no site, não dá para saber quando começou: fica sem início (não conta como "entrou")
+    const primeiroMes = rows.filter(ehReceitaAigo).reduce((a, r) => !a || r.mes < a ? r.mes : a, "");
+    let ex = 0;
+    Object.entries(esc).forEach(([k, v], i) => { if (!v) return; n++; if (v === "_foto") nf.push(k); else if (v === "_ign") ni.push(k);
+      else if (v === "_saiu") {   // ex-cliente: entra na lista já encerrado (do 1º ao último pagamento), para ficar no histórico do Balanço
+        const x = soltos.find(y => y.k === k); if (!x) return; const ms = [...x.meses].sort(), [y, m] = ms[ms.length - 1].split("-").map(Number), d = new Date(y, m, 1);
+        onSalvarCliente(uid(), { nome:x.nome, servico:x.servico || "Social Media", valor:x.valor, inicio: ms[0] > primeiroMes ? `${ms[0]}-01` : "", fim:mesKey(d.getFullYear(), d.getMonth()), info:"", apelidos:[k], ord:Date.now() + i }); ex++; }
+      else (porCli[v] = porCli[v] || []).push(k); });
     Object.entries(porCli).forEach(([id, ks]) => onSalvarCliente(id, { ...clientes[id], apelidos:[...new Set([...(clientes[id].apelidos || []), ...ks])] }));
     if (nf.length || ni.length) onSalvarCliente("_nomes", { foto:[...foto, ...nf], ign:[...ign, ...ni] });
-    setMsg(n ? `🔗 ${n} nome${n > 1 ? "s" : ""} guardado${n > 1 ? "s" : ""}. O Balanço ai.go já usa.` : "Nenhum nome escolhido."); onFechar();
+    setMsg(n ? `🔗 ${n} nome${n > 1 ? "s" : ""} guardado${n > 1 ? "s" : ""}${ex ? ` (${ex} ex-cliente${ex > 1 ? "s" : ""} no histórico)` : ""}. O Balanço ai.go já usa.` : "Nenhum nome escolhido."); onFechar();
   }
   const sel = { fontFamily:FONT, fontSize:12, fontWeight:700, border:`1.5px solid ${P.lilas}`, borderRadius:8, padding:"4px 6px", color:P.roxo, background:P.papel, maxWidth:"100%" };
   const juntados = ativos.filter(c => (c.apelidos || []).length);
   return (
     <Janela titulo="🔗 Juntar nomes das receitas" onFechar={onFechar} largura={720}>
       <div style={{ fontSize:12.5, color:P.suave, marginBottom:10, lineHeight:1.5 }}>Diga de qual cliente é cada nome que aparece nas receitas. Já deixei escolhido o cliente com nome parecido. Confira e troque o que estiver errado.
+        Quem já foi cliente e saiu, marque <b>👋 Ex-cliente</b>: entra no histórico do Balanço (do primeiro ao último pagamento), sem aparecer nos cartões.
         Só precisa fazer uma vez.</div>
       {!soltos.length ? <div style={{ padding:"14px 0", fontSize:13, color:P.verde, fontWeight:700 }}>✅ Todos os nomes das receitas já estão ligados a um cliente.</div> :
         soltos.map(x => (
@@ -3769,6 +3778,7 @@ function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
             <select value={esc[x.k] || ""} onChange={e => setEsc(o => ({ ...o, [x.k]: e.target.value }))} style={sel}>
               <option value="">— deixar para depois —</option>
               <optgroup label="É do cliente">{ativos.map(c => <option key={c.id} value={c.id}>{c.nome}{c.fim ? " (encerrado)" : ""}</option>)}</optgroup>
+              <option value="_saiu">👋 Ex-cliente (já saiu)</option>
               <option value="_foto">📸 É de fotografia</option>
               <option value="_ign">🚫 Não é cliente da lista (ignorar)</option>
             </select>
