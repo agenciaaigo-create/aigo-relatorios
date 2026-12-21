@@ -3708,6 +3708,85 @@ function BalancoFoto({ rows, ano, onPick, onVerLinhas }) {
   );
 }
 
+// ── 💜 Balanço ai.go: clientes de marketing que entraram e saíram ─────────────
+// Cliente ai.go = receita que não é Fotografia nem Natal. Entrou = primeiro mês pagando (ou voltou depois de 2 meses parado).
+// Saiu = pagou num mês e ficou os 2 meses seguintes sem pagar. Os nomes são comparados pela descrição da receita.
+function BalancoAigo({ rows, ano, onPick, onVerLinhas }) {
+  const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
+  const desloca = (k, n) => { const [y, m] = k.split("-").map(Number), d = new Date(y, m - 1 + n, 1); return mesKey(d.getFullYear(), d.getMonth()); };
+  const rs = rows.filter(r => r.secao === "receita" && r.servico !== "Fotografia" && r.servico !== "Natal" && r.descricao?.trim() && r.valor > 0);
+  const cli = {};   // nome normalizado → { nome, meses: { "2026-12": [ids] } }
+  [...rs].sort((a, b) => a.mes.localeCompare(b.mes)).forEach(r => { const k = semAcento(r.descricao);
+    const c = cli[k] = cli[k] || { nome:r.descricao.trim(), meses:{} }; c.nome = r.descricao.trim(); (c.meses[r.mes] = c.meses[r.mes] || []).push(r.id); });
+  const lista = Object.values(cli), inicio = rs.reduce((a, r) => !a || r.mes < a ? r.mes : a, "");
+  const pagou = (c, k) => !!c.meses[k];
+  const meses = MESES.map((nome, m) => {
+    const k = mesKey(ano, m), futuro = k > mesAtual, ant = desloca(k, -1), prox = desloca(k, 1);
+    const pag = lista.filter(c => pagou(c, k));
+    const entrou = k > inicio ? pag.filter(c => !pagou(c, ant) && !pagou(c, desloca(k, -2))) : [];
+    const deAnt = k > inicio ? lista.filter(c => pagou(c, ant) && !pagou(c, k)) : [];
+    const saiu = futuro ? [] : deAnt.filter(c => prox < mesAtual ? !pagou(c, prox) : false);
+    const espera = futuro ? [] : deAnt.filter(c => prox >= mesAtual && !pagou(c, prox));
+    const valor = rs.filter(r => r.mes === k).reduce((t, r) => t + r.valor, 0);
+    return { nome, m, k, ant, futuro, pag, entrou, saiu, espera, valor };
+  });
+  const comDados = meses.filter(d => !d.futuro && d.pag.length);
+  const ultimo = comDados[comDados.length - 1], primeiro = comDados[0];
+  const unicos = arr => [...new Map(arr.map(c => [semAcento(c.nome), c])).values()];
+  const entraram = unicos(meses.flatMap(d => d.entrou)), sairam = unicos(meses.flatMap(d => d.saiu));
+  const valor = meses.reduce((t, d) => t + d.valor, 0);
+  const mx = Math.max(1, ...meses.map(d => d.pag.length));
+  const nomes = arr => arr.slice(0, 3).map(c => c.nome).join(", ") + (arr.length > 3 ? "…" : "");
+  const kpi = (l, v, sub, cor = P.roxo) => <div style={{ flex:"1 1 180px", background:"#F7F4FD", borderRadius:12, padding:"10px 14px", minWidth:0 }}>
+    <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
+    <div style={{ fontSize:19, fontWeight:900, color:cor, marginTop:2 }}>{v}</div>
+    <div style={{ fontSize:11, color:P.suave, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }} title={sub}>{sub}</div></div>;
+  const ver = (m, c, k, txt) => onVerLinhas ? onVerLinhas(m, c.meses[k] || [], txt) : onPick && onPick(m);
+  const chip = (c, tipo, d) => {
+    const st = { in:["#E6F5EA", P.verde, "+ "], out:["#FDECEA", P.vermelho, "− "], esp:["#FFF4E0", "#8A6500", "⏳ "] }[tipo];
+    const k = tipo === "in" ? d.k : d.ant, m = +k.slice(5) - 1;
+    return <button key={tipo + c.nome} onClick={e => { e.stopPropagation(); if (k.startsWith(`${ano}-`)) ver(m, c, k, `${c.nome} em ${MESES[m].toLowerCase()}`); }}
+      title={tipo === "in" ? `Ver a receita de ${c.nome}` : `Ver o último pagamento de ${c.nome}`} style={{ display:"block", width:"100%", textAlign:"left", border:"none",
+      fontFamily:FONT, fontSize:11, fontWeight:700, padding:"3px 7px", borderRadius:6, marginTop:4, background:st[0], color:st[1], cursor:"pointer" }}>
+      {st[2]}{c.nome}{tipo === "esp" ? (d.k === mesAtual ? " ainda não pagou" : " sem pagar desde " + MESES[m].toLowerCase().slice(0, 3)) : ""}</button>;
+  };
+  return (
+    <div style={caixaBloco}>
+      <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · clientes de marketing (tudo que não é Fotografia nem Natal)`}/>
+      {!comDados.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Nenhuma receita de marketing em {ano}.</div> : <>
+      <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
+        {kpi(`Clientes em ${ultimo.nome.toLowerCase()}`, ultimo.pag.length, primeiro !== ultimo ? `começou o ano com ${primeiro.pag.length}` : "")}
+        {kpi(`Entraram em ${ano}`, `+${entraram.length}`, nomes(entraram) || "ninguém novo", P.verde)}
+        {kpi(`Saíram em ${ano}`, sairam.length ? `−${sairam.length}` : "0", nomes(sairam) || "ninguém saiu 🎉", sairam.length ? P.vermelho : P.verde)}
+        {kpi("Entrou com marketing", brl(valor), `média ${brl(valor / comDados.length)} por mês`)}
+      </div>
+      <div style={{ fontWeight:900, fontSize:13, color:P.roxo, padding:"2px 16px 6px" }}>Clientes pagando em cada mês</div>
+      <div style={{ display:"flex", alignItems:"flex-end", gap:8, height:110, padding:"0 16px" }}>
+        {meses.map(d => <div key={d.m} onClick={() => onPick && onPick(d.m)} title={`${d.nome}: ${d.pag.length} clientes`} style={{ flex:1, display:"flex", flexDirection:"column",
+          alignItems:"center", justifyContent:"flex-end", height:"100%", fontSize:11, fontWeight:800, cursor:"pointer", opacity: d.futuro ? .35 : 1 }}>
+          {d.pag.length || ""}<i style={{ display:"block", width:"100%", height: d.pag.length / mx * 84, minHeight: d.pag.length ? 3 : 0, marginTop:3, borderRadius:"6px 6px 0 0",
+            background: d === ultimo ? P.roxo2 : "#B9A6EC" }}/></div>)}
+      </div>
+      <div style={{ display:"flex", gap:8, padding:"4px 16px 12px" }}>{meses.map(d => <span key={d.m} style={{ flex:1, textAlign:"center", fontSize:11, color:P.suave, fontWeight:700 }}>{d.nome.slice(0, 3)}</span>)}</div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))", gap:10, padding:"0 16px 16px" }}>
+        {meses.filter(d => !d.futuro).map(d => (
+          <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`}
+            style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, cursor:"pointer", opacity: d.pag.length ? 1 : .55 }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
+              {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.pag.length || "—"}</b></div>
+            {d.entrou.map(c => chip(c, "in", d))}{d.saiu.map(c => chip(c, "out", d))}{d.espera.map(c => chip(c, "esp", d))}
+            {!d.entrou.length && !d.saiu.length && !d.espera.length && d.pag.length > 0 && <div style={{ fontSize:11, color:P.suave, marginTop:4 }}>{d.k === inicio ? "primeiro mês com dados" : "sem mudança"}</div>}
+            {d.valor > 0 && <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)}</div>}
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Entrou = primeiro mês pagando (ou voltou depois de 2 meses parado). Saiu = ficou 2 meses seguidos sem pagar; um atraso de um mês não conta.
+        Os nomes vêm da descrição da receita: se o mesmo cliente estiver escrito de dois jeitos, arrume na receita. Clique num nome para ver a receita grifada.</div>
+      </>}
+    </div>
+  );
+}
+
 // ── 🎄 Datas temáticas (Natal, Páscoa, Dia das Mães…): quanto custou, quanto entrou e o que sobrou ──
 const DATAS_PADRAO = ["Natal", "Páscoa", "Dia das Mães", "Dia dos Pais", "Dia das Crianças"];
 const ICONE_DATA = { natal:"🎄", pascoa:"🐰", "dia das maes":"💐", "dia dos pais":"👔", "dia das criancas":"🧸", "dia dos namorados":"💘", carnaval:"🎭", halloween:"🎃", "black friday":"🛍️", "festa junina":"🌽" };
@@ -3874,7 +3953,7 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
   );
 }
 
-const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço"]];
+const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço foto"], ["balancoAigo", "💜 Balanço ai.go"]];
 function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
@@ -3910,6 +3989,7 @@ function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCl
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
+  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
