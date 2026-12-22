@@ -3887,6 +3887,56 @@ function JuntarNomes({ clientes, rows, onSalvarCliente, onFechar, setMsg }) {
 
 // ── 💜 Balanço ai.go: baseado na lista de Clientes ──────────────────────────
 // Ativo no mês = já tinha começado (Início do contrato) e não tinha encerrado. Pagou = tem receita com o nome do cliente (ou um nome juntado).
+// Gráficos do Balanço ai.go (SVG simples, com dica ao passar o mouse)
+function GraficoClientes({ meses, max }) {
+  const W = 520, H = 200, x0 = 30, y0 = 14, ph = 150, top = Math.max(5, Math.ceil(max / 5) * 5), gap = (W - x0 - 6) / meses.length, bw = Math.min(36, gap * .62);
+  const [dica, setDica] = useState(null);
+  const ult = meses.length - 1;
+  return (
+    <div style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 12px", position:"relative" }}>
+      <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>Clientes ativos por mês</div>
+      <div style={{ fontSize:11, color:P.suave }}>quantos clientes você tinha em cada mês</div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", marginTop:4 }} onMouseLeave={() => setDica(null)}>
+        {[0, .25, .5, .75, 1].map(f => { const y = y0 + ph - f * ph; return <g key={f}><line x1={x0} x2={W - 4} y1={y} y2={y} stroke={P.linha}/>
+          <text x={x0 - 6} y={y + 3.5} textAnchor="end" fontSize="10" fill={P.suave}>{Math.round(top * f)}</text></g>; })}
+        {meses.map((d, i) => { const n = d.at.length, h = n / top * ph, x = x0 + i * gap + (gap - bw) / 2, y = y0 + ph - h, r = Math.min(4, h / 2);
+          const rot = (n === max && meses.findIndex(z => z.at.length === max) === i) || i === ult;
+          return <g key={d.k} onMouseEnter={() => setDica({ i, d })}>
+            <rect x={x0 + i * gap} y={y0} width={gap} height={ph + 18} fill="transparent"/>
+            {h > 0 && <path d={`M${x},${y0 + ph} V${y + r} q0,-${r} ${r},-${r} h${bw - 2 * r} q${r},0 ${r},${r} V${y0 + ph} Z`} fill={dica?.i === i ? P.roxo : "#5B3FB0"}/>}
+            {rot && <text x={x + bw / 2} y={y - 5} textAnchor="middle" fontSize="11" fontWeight="800" fill={P.tinta}>{n}</text>}
+            <text x={x + bw / 2} y={y0 + ph + 14} textAnchor="middle" fontSize="10.5" fill={P.suave}>{d.nome.slice(0, 3)}</text></g>; })}
+      </svg>
+      {dica && <div style={{ position:"absolute", left:`${Math.min(70, (dica.i + .5) / meses.length * 100)}%`, top:46, background:P.tinta, color:"#fff", borderRadius:8, padding:"6px 9px", fontSize:11.5, pointerEvents:"none", whiteSpace:"nowrap", zIndex:2 }}>
+        <b>{dica.d.nome}</b>: {dica.d.at.length} cliente{dica.d.at.length !== 1 ? "s" : ""} · {brl(dica.d.valor)}</div>}
+    </div>);
+}
+function GraficoEntraSai({ meses }) {
+  const W = 520, H = 200, x0 = 8, mx = Math.max(1, ...meses.map(d => Math.max(d.entrou.length, d.saiu.length))), meio = 92, un = 66 / mx, gap = (W - x0 - 6) / meses.length, bw = Math.min(36, gap * .62);
+  const [dica, setDica] = useState(null);
+  const nomes = arr => arr.slice(0, 4).map(c => c.nome).join(", ") + (arr.length > 4 ? "…" : "");
+  return (
+    <div style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 12px", position:"relative" }}>
+      <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>Entraram e saíram</div>
+      <div style={{ fontSize:11, color:P.suave, display:"flex", gap:12 }}>
+        <span><i style={{ display:"inline-block", width:9, height:9, borderRadius:3, background:"#1E9E4A", marginRight:5 }}/>entraram</span>
+        <span><i style={{ display:"inline-block", width:9, height:9, borderRadius:3, background:"#D9534F", marginRight:5 }}/>saíram</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", marginTop:4 }} onMouseLeave={() => setDica(null)}>
+        <line x1={x0} x2={W - 4} y1={meio} y2={meio} stroke={P.lilas}/>
+        {meses.map((d, i) => { const x = x0 + i * gap + (gap - bw) / 2, e = d.entrou.length, s = d.saiu.length, he = e * un, hs = s * un;
+          return <g key={d.k} onMouseEnter={() => setDica({ i, d })}>
+            <rect x={x0 + i * gap} y={0} width={gap} height={H} fill="transparent"/>
+            {e > 0 && <><path d={`M${x},${meio - 1} V${meio - 1 - he + 4} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${meio - 1} Z`} fill="#1E9E4A"/>
+              <text x={x + bw / 2} y={meio - he - 6} textAnchor="middle" fontSize="11" fontWeight="800" fill={P.tinta}>+{e}</text></>}
+            {s > 0 && <><path d={`M${x},${meio + 1} V${meio + 1 + hs - 4} q0,4 4,4 h${bw - 8} q4,0 4,-4 V${meio + 1} Z`} fill="#D9534F"/>
+              <text x={x + bw / 2} y={meio + hs + 14} textAnchor="middle" fontSize="11" fontWeight="800" fill={P.tinta}>−{s}</text></>}
+            <text x={x + bw / 2} y={H - 6} textAnchor="middle" fontSize="10.5" fill={P.suave}>{d.nome.slice(0, 3)}</text></g>; })}
+      </svg>
+      {dica && (dica.d.entrou.length > 0 || dica.d.saiu.length > 0) && <div style={{ position:"absolute", left:`${Math.min(55, (dica.i + .5) / meses.length * 100)}%`, top:46, background:P.tinta, color:"#fff", borderRadius:8, padding:"6px 9px", fontSize:11.5, pointerEvents:"none", maxWidth:260, zIndex:2 }}>
+        <b>{dica.d.nome}</b>{dica.d.entrou.length > 0 && <div>+ {nomes(dica.d.entrou)}</div>}{dica.d.saiu.length > 0 && <div>− {nomes(dica.d.saiu)}</div>}</div>}
+    </div>);
+}
+
 function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, setMsg }) {
   const [juntar, setJuntar] = useState(false);
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
@@ -3915,9 +3965,35 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
   const entraram = cls.filter(c => noPeriodo(c.ini)).sort((a, b) => a.ini.localeCompare(b.ini)), sairam = cls.filter(c => noPeriodo(c.fim));
   const ficaram = entraram.filter(c => !c.fim || c.fim > mesAtual), foram = entraram.filter(c => c.fim && c.fim <= mesAtual);
   const quando = periodo === "tudo" ? "desde o início" : `em ${ano}`;
+  // ── gráficos e análise do ano ──
+  const vis = meses.filter(d => !d.futuro && (d.at.length || d.saiu.length));
+  const maxN = Math.max(0, ...vis.map(d => d.at.length));
+  const mesesMax = vis.filter(d => d.at.length === maxN && maxN > 0);
+  const faixaMeses = arr => { if (!arr.length) return ""; const n = arr.map(d => d.nome.toLowerCase());
+    const seguido = arr.every((d, i) => !i || d.m === arr[i - 1].m + 1);
+    return arr.length === 1 ? `em ${n[0]}` : seguido ? `de ${n[0]} a ${n[n.length - 1]}` : n.slice(0, -1).join(", ") + " e " + n[n.length - 1]; };
+  const difMeses = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y2 - y1) * 12 + (m2 - m1); };
+  const tempoTxt = m => { m = Math.round(m); const a = Math.floor(m / 12), r = m % 12;
+    return a ? `${a} ano${a > 1 ? "s" : ""}${r ? ` e ${r} ${r > 1 ? "meses" : "mês"}` : ""}` : `${m} ${m === 1 ? "mês" : "meses"}`; };
+  const fimRef = vis.length ? vis[vis.length - 1].k : mesAtual;
+  const sairamCom = cls.filter(c => c.ini && c.fim && c.fim <= fimRef), ficamCom = cls.filter(c => c.ini && ativoEm(c, fimRef));
+  const mediaSaiu = sairamCom.length ? sairamCom.reduce((t, c) => t + Math.max(1, difMeses(c.ini, c.fim)), 0) / sairamCom.length : 0;
+  const mediaFica = ficamCom.length ? ficamCom.reduce((t, c) => t + Math.max(0, difMeses(c.ini, fimRef) + 1), 0) / ficamCom.length : 0;
+  const doAno = cls.filter(c => c.ini && c.ini.startsWith(`${ano}-`) && c.ini <= fimRef), doAnoFica = doAno.filter(c => !c.fim || c.fim > fimRef);
+  const maisEntrou = vis.reduce((a, d) => d.entrou.length > (a?.entrou.length || 0) ? d : a, null), maisSaiu = vis.reduce((a, d) => d.saiu.length > (a?.saiu.length || 0) ? d : a, null);
+  const melhorValor = vis.reduce((a, d) => d.valor > (a?.valor || 0) ? d : a, null);
+  const pctTxt = (a, b) => a ? `${b >= a ? "+" : "−"}${Math.abs(Math.round((b - a) / a * 100))}%` : "";
+  const analise = [];
+  if (vis.length) { const ini = vis[0], fim = vis[vis.length - 1], d = fim.at.length - ini.at.length;
+    if (vis.length > 1) analise.push(<>📈 Você começou {ano} com <b>{ini.at.length}</b> cliente{ini.at.length !== 1 ? "s" : ""} e {fim.k === mesAtual ? "está" : "terminou"} com <b>{fim.at.length}</b>: <b>{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "o mesmo número"}{d ? " no ano" : ""}</b>.</>);
+    if (maxN) analise.push(<>🏆 O auge foi <b>{maxN} cliente{maxN > 1 ? "s" : ""}</b>, {faixaMeses(mesesMax)}{melhorValor ? <> ({brl(melhorValor.valor)} por mês no melhor mês, {melhorValor.nome.toLowerCase()})</> : ""}.</>);
+    if (vis.length > 1 && ini.valor) analise.push(<>💰 O valor por mês foi de <b>{brl(ini.valor)}</b> em {ini.nome.toLowerCase()} para <b>{brl(fim.valor)}</b> {fim.k === mesAtual ? "agora" : `em ${fim.nome.toLowerCase()}`}: <b>{pctTxt(ini.valor, fim.valor)}</b>.</>);
+    if (maisEntrou || maisSaiu) analise.push(<>🚪 {maisEntrou ? <>{maisEntrou.nome} foi o mês que mais entrou gente (+{maisEntrou.entrou.length}). </> : "Ninguém entrou este ano. "}{maisSaiu ? <>{maisSaiu.nome} foi o que mais saiu (−{maisSaiu.saiu.length}).</> : "Ninguém saiu 🎉"}</>);
+    if (sairamCom.length || ficamCom.length) analise.push(<>⏳ {sairamCom.length ? <>Quem saiu ficou, em média, <b>{tempoTxt(mediaSaiu)}</b>. </> : ""}{ficamCom.length ? <>Quem ainda está, está há <b>{tempoTxt(mediaFica)}</b> em média.</> : ""}</>);
+    if (doAno.length) analise.push(<>🔁 Dos {doAno.length} que entraram em {ano}, <b>{doAnoFica.length} continua{doAnoFica.length !== 1 ? "m" : ""}</b> ({Math.round(doAnoFica.length / doAno.length * 100)}%).</>);
+  }
   const dAtual = meses.find(d => d.k === mesAtual);
   const nomesTxt = arr => arr.slice(0, 4).map(c => c.nome).join(", ") + (arr.length > 4 ? "…" : "");
-  const [abertos, setAbertos] = useState(() => new Set());
   const kpi = (l, v, sub, cor = P.roxo) => <div style={{ flex:"1 1 180px", background:"#F7F4FD", borderRadius:12, padding:"10px 14px", minWidth:0 }}>
     <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
     <div style={{ fontSize:19, fontWeight:900, color:cor, marginTop:2 }}>{v}</div>
@@ -3939,34 +4015,34 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           background: periodo === k ? P.roxo : P.lilasClaro, color: periodo === k ? "#fff" : P.roxo }}>{t}</button>)}</div>
       <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"10px 16px 14px" }}>
         {kpi("Clientes ativos", agora.length, `${brl(agora.reduce((t, c) => t + (c.valor || 0), 0))} por mês`)}
+        {kpi(`Máximo em ${ano}`, maxN || "—", maxN ? faixaMeses(mesesMax) : "")}
         {kpi(`Entraram ${quando}`, `+${entraram.length}`, nomesTxt(entraram) || "ninguém com início nesse período", P.verde)}
         {kpi(`Saíram ${quando}`, sairam.length ? `−${sairam.length}` : "0", nomesTxt(sairam) || "ninguém encerrou 🎉", sairam.length ? P.vermelho : P.verde)}
         {kpi("Dos que entraram, ficaram", entraram.length ? `${ficaram.length} de ${entraram.length}` : "—",
           entraram.length ? `${Math.round(ficaram.length / entraram.length * 100)}% continuam${foram.length ? ` · saíram: ${nomesTxt(foram)}` : " 🎉"}` : "", P.roxo)}
-        {dAtual && kpi(`Pagaram ${dAtual.nome.toLowerCase()}`, `${dAtual.pagaram.length} de ${dAtual.at.length}`,
-          dAtual.faltam.length ? `faltam ${brl(dAtual.faltam.reduce((t, c) => t + (c.valor || 0), 0))}` : "todos pagaram ✓", dAtual.faltam.length ? P.roxo : P.verde)}
       </div>
+      {vis.length > 0 && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:12, padding:"0 16px 14px" }}>
+        <GraficoClientes meses={vis} max={maxN}/>
+        <GraficoEntraSai meses={vis}/>
+      </div>}
+      {analise.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>Análise de {ano}</div>
+        <ul style={{ margin:"4px 0 0", paddingLeft:20 }}>{analise.map((t, i) => <li key={i} style={{ fontSize:12.5, margin:"6px 0", lineHeight:1.45 }}>{t}</li>)}</ul></div>}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))", gap:10, padding:"0 16px 16px" }}>
         {meses.filter(d => !d.futuro && (d.at.length || d.saiu.length)).map(d => {
-          const pct = d.at.length ? d.pagaram.length / d.at.length * 100 : 0, aberto = abertos.has(d.k), lim = aberto ? 99 : 3;
           return (
           <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`}
             style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, cursor:"pointer" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
               {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.at.length}</b></div>
-            <div style={{ fontSize:11, fontWeight:800, color: pct === 100 ? P.verde : "#1E7B34", marginTop:2 }}>{d.pagaram.length} de {d.at.length} pagaram</div>
-            <div style={{ height:6, background:"#E3F3E7", borderRadius:4, overflow:"hidden", margin:"3px 0 2px" }}><i style={{ display:"block", height:"100%", width:`${pct}%`, background:"#1E9E4A" }}/></div>
+            <div style={{ fontSize:12.5, fontWeight:800, color:P.tinta, margin:"2px 0 2px" }}>{brl(d.valor)}</div>
             {d.entrou.map(c => chip(`+ ${c.nome}`, "in", pag[`${c.id}|${d.k}`] && (() => onVerLinhas(d.m, pag[`${c.id}|${d.k}`], `${c.nome} em ${d.nome.toLowerCase()}`)), "in" + c.id))}
             {d.saiu.map(c => chip(`− ${c.nome} (encerrou)`, "out", null, "out" + c.id))}
-            {d.faltam.slice(0, lim).map(c => chip(`⏳ ${c.nome} ${d.k === mesAtual ? "ainda não pagou" : "não pagou"}`, "esp", null, "f" + c.id))}
-            {d.faltam.length > 3 && <button onClick={e => { e.stopPropagation(); setAbertos(s => { const n = new Set(s); n.has(d.k) ? n.delete(d.k) : n.add(d.k); return n; }); }}
-              style={{ border:"none", background:"none", padding:"3px 0 0", fontFamily:FONT, fontSize:11, fontWeight:700, color:P.roxo2, cursor:"pointer" }}>
-              {aberto ? "ver menos" : `+ ${d.faltam.length - 3} (ver todos)`}</button>}
-            <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)} por mês</div>
+            {!d.entrou.length && !d.saiu.length && <div style={{ fontSize:11, color:P.suave, marginTop:4 }}>sem mudanças</div>}
           </div>); })}
       </div>
       <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}><b>Entrou</b> = mês do “Início do contrato” (se estiver vazio, o mês do primeiro pagamento). <b>Saiu</b> = mês em que você encerrou o contrato (👥 Clientes → ☰ Editar).
-        <b> Pagou</b> = tem receita no mês com o nome do cliente ou com um nome juntado em 🔗 Juntar nomes.</div>
+        <b> Valor do mês</b> = soma do valor mensal dos clientes ativos naquele mês.</div>
       </>}
       {juntar && <JuntarNomes clientes={clientes} rows={rows} onSalvarCliente={onSalvarCliente} setMsg={setMsg} onFechar={() => setJuntar(false)}/>}
     </div>
