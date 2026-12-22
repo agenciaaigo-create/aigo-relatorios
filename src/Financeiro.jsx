@@ -297,7 +297,7 @@ body{background:${P.bg}}
 .fin-2col{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media (min-width:1100px){.fin-2col{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media (max-width:900px){.fin-giro-grid{grid-template-columns:1fr!important}}
-@media (max-width:700px){.fin-ano-ent{grid-template-columns:56px 1fr 60px!important}.fin-ano-ent>div:last-child{grid-column:1/-1}}
+@media (max-width:700px){.fin-peso{grid-template-columns:1fr 90px 40px!important}.fin-peso>div{display:none}.fin-ano-ent{grid-template-columns:56px 1fr 60px!important}.fin-ano-ent>div:last-child{grid-column:1/-1}}
 .fin-carrossel{grid-column:1/-1}
 @media (min-width:1200px){.fin-carrossel{grid-column:span 3}}
 .fin-carrossel-trilho{display:grid;grid-auto-flow:column;grid-auto-columns:calc(100% - 34px);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
@@ -3938,8 +3938,8 @@ function GraficoEntraSai({ meses }) {
     </div>);
 }
 
-function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, setMsg }) {
-  const [juntar, setJuntar] = useState(false);
+function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, onMeta, setMsg }) {
+  const [juntar, setJuntar] = useState(false), [verTodos, setVerTodos] = useState(false), [seN, setSeN] = useState("1"), [seV, setSeV] = useState("");
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
   const mapa = mapaNomes(clientes), nomes = clientes._nomes || {}, foto = new Set(nomes.foto || []), ign = new Set(nomes.ign || []);
   const pag = {}, primeiro = {};   // "id|2026-12" → [ids das receitas]; id → 1º mês com pagamento
@@ -3991,6 +3991,14 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
   anosEnt.forEach(a => porAno[a].sort((x, y) => (x.ini || "").localeCompare(y.ini || "")));
   const maxAno = Math.max(1, ...anosEnt.map(a => porAno[a].length));
   const maisDeAno = agora.filter(c => c.ini && difMeses(c.ini, mesAtual) >= 12).length, desteAno = (porAno[String(hoje.getFullYear())] || []).length;
+  // dependência, metas e previsão (com os clientes de hoje)
+  const totalHoje = agora.reduce((t, c) => t + (c.valor || 0), 0), ticket = agora.length ? totalHoje / agora.length : 0;
+  const pesos = [...agora].sort((a, b) => (b.valor || 0) - (a.valor || 0)), top3 = pesos.slice(0, 3), top3v = top3.reduce((t, c) => t + (c.valor || 0), 0);
+  const pctDe = v => totalHoje ? v / totalHoje * 100 : 0, maior = pesos[0];
+  const metaValor = clientes._meta?.valor || 0, metaCli = clientes._meta?.clientes || 0;
+  const anoProx = hoje.getFullYear() + 1, seNum = Math.max(0, parseInt(seN) || 0), seVal = seV === "" ? Math.round(ticket) : parseValor(seV);
+  const mudarMeta = (campo, txt, atual) => { const t = window.prompt(txt, atual ? (campo === "valor" ? num(atual) : String(atual)) : ""); if (t == null) return;
+    const v = campo === "valor" ? parseValor(t) : parseInt(t) || 0; onMeta && onMeta(v, campo); setMsg && setMsg(v ? "🎯 Meta salva." : "🎯 Meta apagada."); };
   const mesCurto = ini => `${MESES[+ini.slice(5, 7) - 1].slice(0, 3).toLowerCase()}/${ini.slice(2, 4)}`;
   if (vis.length) { const ini = vis[0], fim = vis[vis.length - 1], d = fim.at.length - ini.at.length;
     if (vis.length > 1) analise.push(<>📈 Você começou {ano} com <b>{ini.at.length}</b> cliente{ini.at.length !== 1 ? "s" : ""} e {fim.k === mesAtual ? "está" : "terminou"} com <b>{fim.at.length}</b>: <b>{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "o mesmo número"}{d ? " no ano" : ""}</b>.</>);
@@ -4030,6 +4038,23 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           entraram.length ? `${Math.round(ficaram.length / entraram.length * 100)}% continuam${foram.length ? ` · saíram: ${nomesTxt(foram)}` : " 🎉"}` : "", P.roxo)}
       </div>
       {agora.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🎯 Suas metas</div>
+        <div style={{ fontSize:11, color:P.suave, marginBottom:8 }}>você define e o site mostra quanto falta</div>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))", gap:12 }}>
+          {[["clientes", "Meta de clientes", agora.length, metaCli, x => String(x), "Meta de clientes ativos (quantos clientes):"], ["valor", "Meta de valor por mês", totalHoje, metaValor, x => brl(x).replace(/,00$/, ""), "Meta de valor por mês (R$):"]].map(([campo, rot, atual, meta, fmt, perg]) => {
+            const pc = meta ? Math.min(100, atual / meta * 100) : 0, falta = Math.max(0, meta - atual);
+            return <div key={campo} style={{ background:"#F7F4FD", borderRadius:12, padding:"10px 14px" }}>
+              <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{rot}</div>
+              {meta ? <>
+                <div style={{ fontSize:19, fontWeight:900, color:P.roxo, margin:"2px 0 6px" }}>{fmt(atual)} de {fmt(meta)}</div>
+                <div style={{ height:12, background:"#E5DEF6", borderRadius:6, overflow:"hidden" }}><div style={{ height:"100%", width:`${pc}%`, background:"linear-gradient(90deg,#7B4FD6,#3B1C7E)", borderRadius:6 }}/></div>
+                <div style={{ fontSize:11.5, color:P.suave, marginTop:5 }}>{falta > 0 ? <>faltam <b style={{ color:P.tinta }}>{campo === "valor" ? brl(falta) : `${falta} cliente${falta > 1 ? "s" : ""}`}</b> · {Math.round(pc)}%{campo === "valor" && ticket ? <> · uns <b style={{ color:P.tinta }}>{Math.ceil(falta / ticket)} cliente{Math.ceil(falta / ticket) > 1 ? "s" : ""}</b> no ticket médio</> : ""}</> : <b style={{ color:P.verde }}>meta batida! 🎉</b>}
+                  {" · "}<button onClick={() => mudarMeta(campo, perg, meta)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:11.5, fontWeight:800, color:P.roxo2, cursor:"pointer" }}>✎ mudar meta</button></div>
+              </> : <div style={{ marginTop:6 }}><Btn onClick={() => mudarMeta(campo, perg, 0)}>+ Definir meta</Btn></div>}
+            </div>; })}
+        </div>
+      </div>}
+      {agora.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🗓 Quando seus clientes ativos entraram</div>
         <div style={{ fontSize:11, color:P.suave, marginBottom:6 }}>os {agora.length} clientes de hoje, separados pelo ano em que começaram (com o mês)</div>
         {anosEnt.map(a => { const l = porAno[a]; return (
@@ -4041,6 +4066,40 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
               {c.nome}{c.ini && <span style={{ color:P.suave, fontWeight:600 }}> {mesCurto(c.ini)}</span>}</span>)}</div>
           </div>); })}
         <div style={{ background:"#F7F4FD", borderRadius:10, padding:"7px 12px", fontSize:12.5, marginTop:6 }}>💡 <b>{maisDeAno} dos {agora.length}</b> clientes de hoje estão com você há mais de 1 ano.{desteAno ? <> <b>{desteAno}</b> entraram em {hoje.getFullYear()}.</> : ""}</div>
+      </div>}
+      {agora.length > 1 && totalHoje > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>⚠️ Quanto cada cliente pesa no faturamento</div>
+        <div style={{ fontSize:11, color:P.suave }}>do total de {brl(totalHoje)} por mês</div>
+        <div style={{ display:"flex", height:20, borderRadius:6, overflow:"hidden", gap:2, margin:"8px 0 4px" }}>
+          {top3.map((c, i) => <div key={c.id} title={`${c.nome}: ${Math.round(pctDe(c.valor || 0))}%`} style={{ width:`${pctDe(c.valor || 0)}%`, background:["#3B1C7E", "#5B3FB0", "#7B62C9"][i] }}/>)}
+          <div style={{ flex:1, background:"#D9CFF2" }}/></div>
+        <div style={{ fontSize:11.5, color:P.suave, marginBottom:6 }}><b style={{ color:P.roxo }}>{top3.length} maiores: {Math.round(pctDe(top3v))}%</b> ({brl(top3v)}){pesos.length > 3 ? ` · os outros ${pesos.length - 3}: ${Math.round(100 - pctDe(top3v))}%` : ""}</div>
+        {(verTodos ? pesos : pesos.slice(0, 5)).map(c => <div key={c.id} className="fin-peso" style={{ display:"grid", gridTemplateColumns:"minmax(110px,200px) 1fr 100px 44px", gap:10, alignItems:"center", padding:"5px 0", borderTop:`1px solid ${P.linha}`, fontSize:12.5, fontWeight:700 }}>
+          <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{c.nome}</span>
+          <div style={{ height:10, background:P.lilasClaro, borderRadius:4 }}><div style={{ height:"100%", width:`${(c.valor || 0) / (maior.valor || 1) * 100}%`, background:"#5B3FB0", borderRadius:4 }}/></div>
+          <span style={{ textAlign:"right", color:P.suave, fontWeight:600 }}>{brl(c.valor || 0)}</span><b style={{ textAlign:"right", color:P.roxo }}>{Math.round(pctDe(c.valor || 0))}%</b></div>)}
+        {pesos.length > 5 && <button onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:"6px 0 0", fontFamily:FONT, fontSize:12, fontWeight:800, color:P.roxo2, cursor:"pointer" }}>{verTodos ? "ver menos" : `+ ver os outros ${pesos.length - 5}`}</button>}
+        <div style={{ background: pctDe(maior.valor || 0) > 20 ? "#FDECEA" : "#FFF4E0", color: pctDe(maior.valor || 0) > 20 ? "#9B2C22" : "#6B4A00", borderRadius:10, padding:"7px 12px", fontSize:12.5, marginTop:8 }}>
+          💡 Se <b>{maior.nome}</b> sair, o valor por mês cai para <b>{brl(totalHoje - (maior.valor || 0))}</b> (−{Math.round(pctDe(maior.valor || 0))}%).{" "}
+          {pctDe(maior.valor || 0) > 20 ? <>Esse cliente passa de 20% sozinho: vale cuidar bem dele e buscar outros para diluir o risco.</> : <>Ninguém passa de 20% sozinho: a carteira está bem dividida 👍</>}</div>
+      </div>}
+      {agora.length > 0 && totalHoje > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🔮 Previsão</div>
+        <div style={{ fontSize:11, color:P.suave, marginBottom:8 }}>se os clientes de hoje continuarem</div>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))", gap:12 }}>
+          {[[`${anoProx} fatura`, brl(totalHoje * 12), `${brl(totalHoje)} × 12 meses`], ["Cada cliente novo acrescenta", `+${brl(ticket * 12)}`, `no ano, no ticket médio de ${brl(ticket)}`],
+            ...(metaValor > totalHoje ? [[`Batendo a meta de ${brl(metaValor).replace(/,00$/, "")}`, brl(metaValor * 12), `em ${anoProx} (+${brl((metaValor - totalHoje) * 12)})`]] : [])].map(([l, v, sub]) =>
+            <div key={l} style={{ background:"#F7F4FD", borderRadius:12, padding:"10px 14px" }}>
+              <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
+              <div style={{ fontSize:20, fontWeight:900, color:P.roxo, marginTop:2 }}>{v}</div><div style={{ fontSize:11.5, color:P.suave }}>{sub}</div></div>)}
+        </div>
+        <div style={{ marginTop:10, border:`1px dashed ${P.lilas}`, borderRadius:12, padding:"8px 14px", fontSize:13, display:"flex", gap:"6px 10px", alignItems:"center", flexWrap:"wrap" }}>
+          🧮 <b>E se…</b> entrarem
+          <input value={seN} onChange={e => setSeN(e.target.value)} inputMode="numeric" style={{ width:46, border:`1px solid ${P.lilas}`, borderRadius:8, padding:"5px 8px", fontFamily:FONT, fontSize:13, fontWeight:700, background:P.papel, color:P.tinta }}/>
+          cliente{seNum !== 1 ? "s" : ""} de
+          <input value={seV} placeholder={num(Math.round(ticket))} onChange={e => setSeV(e.target.value)} inputMode="decimal" style={{ width:100, border:`1px solid ${P.lilas}`, borderRadius:8, padding:"5px 8px", fontFamily:FONT, fontSize:13, fontWeight:700, background:P.papel, color:P.tinta }}/>
+          por mês → {anoProx} fatura <b style={{ color:P.verde }}>{brl((totalHoje + seNum * seVal) * 12)}</b> <span style={{ color:P.suave }}>(+{brl(seNum * seVal * 12)})</span>
+        </div>
       </div>}
       {vis.length > 0 && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:12, padding:"0 16px 14px" }}>
         <GraficoClientes meses={vis} max={maxN}/>
@@ -4272,7 +4331,7 @@ function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCl
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg} onSalvarAgora={onSalvarAgora}/></div>;
-  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} setMsg={setMsg}/></div>;
+  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
   if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
@@ -5328,7 +5387,7 @@ function FinanceiroApp({ senha, sair }) {
           onApagarCliente={arg => { const ids = [].concat(arg).filter(id => clientes[id]); if (!ids.length) return; const agora = Date.now();
             setDesfazer({ txt: ids.length > 1 ? `${ids.length} clientes` : clientes[ids[0]].nome ? `"${clientes[ids[0]].nome}"` : "o cliente", clientes: Object.fromEntries(ids.map(id => [id, clientes[id]])) });
             setClientes(cs => ({ ...cs, ...Object.fromEntries(ids.map(id => [id, { ...cs[id], apagado:true, upd:agora }])) })); }}
-          onMeta={v => setClientes(cs => ({ ...cs, _meta: { valor:v, upd:Date.now() } }))}/>) : pessoal ? (
+          onMeta={(v, campo = "valor") => setClientes(cs => ({ ...cs, _meta: { ...(cs._meta || {}), [campo]:v, upd:Date.now() } }))}/>) : pessoal ? (
           <MesPessoal {...{ ano, aba, mes, bySec, analise, edit, add, remove, sortDia, copiar, sel, toggleSel, toggleAll, destaque, puxarFixos, setAno, setAba,
             mudarGrupo: (id, g) => edit(id, { categoria:g }), cartoes: cartoesBox }}/>
         ) : (
