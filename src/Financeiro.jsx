@@ -1683,6 +1683,15 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
   const porMes = mesesCom.map(m => ({ m, ...rendeuEntre(fimDoMes(mesAnt(m)), m === mesAtual ? hoje : fimDoMes(m)) }));
   const nomeMesG = m => `${MESES[+m.slice(5) - 1]}${m.slice(0, 4) !== anoAtual ? ` ${m.slice(0, 4)}` : ""}`;
   const ultimoCdb = rodadas.find(r => cdbDe(r))?.inv || cdbs[0]?.id;
+  // movimentos do mês: soma por dia, assim as rodadas divididas numa saída voltam a contar como uma vez só
+  const movMes = campoData => { const g = {};
+    rodadas.forEach(r => { const d = r[campoData]; if (!d || d.slice(0, 7) !== mesAtual) return; const k = d; g[k] = { d, val: (g[k]?.val || 0) + (r.valor || 0) }; });
+    const lista = Object.values(g).sort((x, y) => x.d.localeCompare(y.d)); return { lista, total: lista.reduce((t, x) => t + x.val, 0) }; };
+  const entrouMes = movMes("data"), saiuMes = movMes("saiu");
+  const detalheMov = (m, comValor) => { const n = m.lista.length; if (!n) return "nenhuma vez";
+    const it = x => dataBR(x.d).slice(0, 5) + (comValor ? ` (${brl(x.val).replace(/,00$/, "")})` : "");
+    if (n > 4) return `${n} vezes · última ${it(m.lista[n - 1])}`;
+    const p = m.lista.map(it); return `${n} vez${n > 1 ? "es" : ""} · ${p.length > 1 ? p.slice(0, -1).join(", ") + " e " + p[p.length - 1] : p[0]}`; };
 
   function salvarCdb(id, f) {
     const pct = parseValor(f.pctTxt);
@@ -1771,6 +1780,16 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
               {bolinha(c.id)}<b>{c.instituicao || "CDB"}</b><span style={{ color:P.suave, margin:"0 8px" }}>{String(c.pct || 100).replace(".", ",")}% CDI</span>
               {v(parado(ab))} parado<span style={{ color:P.verde, fontWeight:800, marginLeft:8 }}>{vs(m.l)} no mês</span></div>; })}
         </div>}
+        {(entrouMes.lista.length > 0 || saiuMes.lista.length > 0) &&
+          <div style={{ marginTop:12, background:"rgba(255,255,255,.8)", border:"1px solid #CFE8D7", borderRadius:12, overflow:"hidden" }}>
+            {[["↑", "Coloquei", entrouMes, false, "#1E9E4A", P.verde], ["↓", "Tirei", saiuMes, true, P.vermelho, P.vermelho]].map(([ic, txt, m, cv, fundo, cor], i) =>
+              <div key={txt} data-mov={txt} style={{ display:"flex", alignItems:"center", gap:"4px 12px", flexWrap:"wrap", padding:"9px 14px", borderTop: i ? "1px solid #E3F0E7" : "none" }}>
+                <span style={{ width:24, height:24, borderRadius:7, background:fundo, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", fontSize:13 }}>{ic}</span>
+                <b style={{ fontSize:13.5, color:P.tinta }}>{txt} em {MESES[+mesAtual.slice(5) - 1].toLowerCase()}</b>
+                <span style={{ fontSize:12, color:P.suave, fontWeight:600 }}>{detalheMov(m, cv)}</span>
+                <span style={{ marginLeft:"auto", fontSize:16, fontWeight:900, color: m.total ? cor : P.suave }}>{v(m.total)}</span>
+              </div>)}
+          </div>}
       </div>
 
       {form && (
