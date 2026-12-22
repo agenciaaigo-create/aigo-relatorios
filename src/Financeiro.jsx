@@ -1683,13 +1683,17 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
   const porMes = mesesCom.map(m => ({ m, ...rendeuEntre(fimDoMes(mesAnt(m)), m === mesAtual ? hoje : fimDoMes(m)) }));
   const nomeMesG = m => `${MESES[+m.slice(5) - 1]}${m.slice(0, 4) !== anoAtual ? ` ${m.slice(0, 4)}` : ""}`;
   const ultimoCdb = rodadas.find(r => cdbDe(r))?.inv || cdbs[0]?.id;
+  // caixinhas de Investimentos (para onde dá para transferir o dinheiro do giro)
+  const caixinhas = Object.entries(invest).filter(([id, x]) => id !== "_meta" && !x.kind && !x.apagado && (x.tipo === "cdi" || x.tipo === "caixa")).map(([id, x]) => ({ id, ...x }))
+    .sort((a, b) => (a.ord || 0) - (b.ord || 0));
+  const nomeCx = c => `${c.nome || "Caixinha"}${c.instituicao ? ` · ${c.instituicao}` : ""}`;
   // movimentos do mês: soma por dia, assim as rodadas divididas numa saída voltam a contar como uma vez só
   const movMes = campoData => { const g = {};
-    rodadas.forEach(r => { const d = r[campoData]; if (!d || d.slice(0, 7) !== mesAtual) return; const k = d; g[k] = { d, val: (g[k]?.val || 0) + (r.valor || 0) }; });
+    rodadas.forEach(r => { const d = r[campoData]; if (!d || d.slice(0, 7) !== mesAtual) return; const k = d; g[k] = { d, val: (g[k]?.val || 0) + (r.valor || 0), para: [...new Set([...(g[k]?.para || []), ...(campoData === "saiu" && r.para && invest[r.para] && !invest[r.para].apagado ? [invest[r.para].nome || "Caixinha"] : [])])] }; });
     const lista = Object.values(g).sort((x, y) => x.d.localeCompare(y.d)); return { lista, total: lista.reduce((t, x) => t + x.val, 0) }; };
   const entrouMes = movMes("data"), saiuMes = movMes("saiu");
   const detalheMov = (m, comValor) => { const n = m.lista.length; if (!n) return "nenhuma vez";
-    const it = x => dataBR(x.d).slice(0, 5) + (comValor ? ` (${brl(x.val).replace(/,00$/, "")})` : "");
+    const it = x => dataBR(x.d).slice(0, 5) + (comValor ? ` (${brl(x.val).replace(/,00$/, "")}${x.para?.length ? ` → 🐷 ${x.para.join(", ")}` : ""})` : "");
     if (n > 4) return `${n} vezes · última ${it(m.lista[n - 1])}`;
     const p = m.lista.map(it); return `${n} vez${n > 1 ? "es" : ""} · ${p.length > 1 ? p.slice(0, -1).join(", ") + " e " + p[p.length - 1] : p[0]}`; };
 
@@ -1721,13 +1725,31 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
     let resta = parseValor(f.valorTxt);
     if (!(resta > 0) || !f.data) { setMsg("⚠️ Coloque o valor e a data."); return; }
     const total = resta;
+    let para = "";
+    if (f.transf) {
+      if (f.para === "+") { if (!(f.cxNome || "").trim()) { setMsg("⚠️ Coloque o nome da caixinha nova."); return; } }
+      else { const cx = caixinhas.find(c => c.id === f.para); if (!cx) { setMsg("⚠️ Escolha para qual caixinha foi o dinheiro."); return; }
+        if (cx.dataBase && f.data < cx.dataBase) { setMsg(`⚠️ A caixinha ${cx.nome || ""} começa em ${dataBR(cx.dataBase)} no site. A transferência precisa ser nesse dia ou depois.`); return; } }
+      para = f.para === "+" ? uid() : f.para;
+    }
     const ordem = abertas.filter(c => c.cdb === f.inv).map(c => c.r).sort((a, b) => a.data.localeCompare(b.data));
     for (const r of ordem) {
       if (resta <= 0.004) break;
       if (r.data > f.data) continue;
       const raw = invest[r.id];
-      if (resta >= (r.valor || 0) - 0.004) { onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, saiu: f.data }); resta -= r.valor || 0; }
-      else { onSalvar(uid(), { ...raw, inv: r.inv || GIRO_CFG, valor: resta, saiu: f.data }); onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, valor: (r.valor || 0) - resta }); resta = 0; }
+      if (resta >= (r.valor || 0) - 0.004) { onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, saiu: f.data, para }); resta -= r.valor || 0; }
+      else { onSalvar(uid(), { ...raw, inv: r.inv || GIRO_CFG, valor: resta, saiu: f.data, para }); onSalvar(r.id, { ...raw, inv: r.inv || GIRO_CFG, valor: (r.valor || 0) - resta }); resta = 0; }
+    }
+    const saiu = Math.round((total - Math.max(0, resta)) * 100) / 100;
+    if (para && saiu > 0) {
+      let nome;
+      if (f.para === "+") { nome = f.cxNome.trim();
+        onSalvar(para, { nome, instituicao: (f.cxBanco || "").trim(), tipo:"cdi", pct: parseValor(f.cxPct) || 100, saldo:0, liq:0, meta:0, dataBase: somaDias(f.data, -1), saldoEm: Date.now(), ord: Date.now() }); }
+      else nome = invest[para].nome || "caixinha";
+      onSalvar(uid(), { kind:"mov", inv:para, tipo:"aporte", valor:saiu, data:f.data, info:"veio do giro" });
+      setForm(null);
+      setMsg(`✅ ${brl(saiu)} saíram do giro e entraram na caixinha ${nome} em ${dataBR(f.data)}${f.para === "+" ? " (caixinha criada em Investimentos)" : ""}.`);
+      return;
     }
     setForm(null);
     setMsg(resta > 0.004 ? `⚠️ Tirei ${brl(total - resta)}: era tudo o que estava rendendo nesse CDB antes de ${dataBR(f.data)}.` : `✅ Saída de ${brl(total)} em ${dataBR(f.data)} registrada.`);
@@ -1771,6 +1793,7 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
           <div style={{ marginLeft:"auto", display:"flex", gap:8, flexWrap:"wrap" }}>
             <Btn primary onClick={() => setForm({ modo:"por", data:hoje, valorTxt:"", inv: ultimoCdb })}>+ Coloquei</Btn>
             <Btn onClick={() => { const inv = cdbs.find(c => abertoNo(c.id) > 0)?.id || cdbs[0].id; setForm({ modo:"tirar", data:hoje, inv, valorTxt: num(abertoNo(inv)) }); }} disabled={!abertas.length}>− Tirei</Btn>
+            <Btn onClick={() => { const inv = cdbs.find(c => abertoNo(c.id) > 0)?.id || cdbs[0].id; setForm({ modo:"tirar", transf:true, data:hoje, inv, valorTxt: num(abertoNo(inv)), para: caixinhas[0]?.id || "+", cxPct:"100" }); }} disabled={!abertas.length}>↔ Transferência</Btn>
             <Btn onClick={() => setForm(f => f?.modo === "cdbs" ? null : { modo:"cdbs" })} style={{ padding:"9px 12px" }}>⚙ Bancos</Btn>
           </div>
         </div>
@@ -1795,7 +1818,7 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       {form && (
         <div style={{ ...caixaBloco, padding:"14px 16px", overflow:"visible" }}>
           <b style={{ fontSize:13.5, color:P.roxo, display:"block", marginBottom:10 }}>
-            {form.modo === "cdbs" ? "⚙ Seus CDBs de giro" : form.modo === "tirar" ? "− Quanto você tirou do CDB?" : form.id ? "✎ Editar rodada" : "+ Quanto você colocou no CDB?"}</b>
+            {form.modo === "cdbs" ? "⚙ Seus CDBs de giro" : form.modo === "tirar" ? (form.transf ? "↔ Transferência do giro para uma caixinha" : "− Quanto você tirou do CDB?") : form.id ? "✎ Editar rodada" : "+ Quanto você colocou no CDB?"}</b>
           {form.modo === "cdbs" ? (
             <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
               {cdbs.map(c => <div key={c.id} style={{ display:"flex", gap:10, alignItems:"center" }}>
@@ -1818,10 +1841,17 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
                 {form.modo === "por" && <option value="+">+ Outro banco…</option>}</select></label>
               <label style={lab}>Valor (R$)<br/><input autoFocus style={{ ...campo, width:150 }} inputMode="decimal" value={form.valorTxt}
                 onChange={e => setForm(f => ({ ...f, valorTxt:e.target.value }))} onKeyDown={e => e.key === "Enter" && enviar()}/></label>
-              <label style={lab}>{form.modo === "tirar" ? "Tirou em" : "Colocou em"}<br/><input type="date" style={campo} value={form.data} onChange={e => setForm(f => ({ ...f, data:e.target.value }))}/></label>
+              <label style={lab}>{form.modo === "tirar" ? (form.transf ? "Transferiu em" : "Tirou em") : "Colocou em"}<br/><input type="date" style={campo} value={form.data} onChange={e => setForm(f => ({ ...f, data:e.target.value }))}/></label>
+              {form.transf && <label style={lab}>Para qual caixinha<br/><select style={{ ...campo, minWidth:200 }} value={form.para || ""} onChange={e => setForm(f => ({ ...f, para:e.target.value }))}>
+                {caixinhas.map(c => <option key={c.id} value={c.id}>🐷 {nomeCx(c)}</option>)}<option value="+">+ Nova caixinha…</option></select></label>}
+              {form.transf && form.para === "+" && <>
+                <label style={lab}>Nome da caixinha<br/><input style={{ ...campo, width:180 }} value={form.cxNome || ""} placeholder="Ex.: Reserva" onChange={e => setForm(f => ({ ...f, cxNome:e.target.value }))}/></label>
+                <label style={lab}>Banco<br/><input style={{ ...campo, width:130 }} value={form.cxBanco || ""} onChange={e => setForm(f => ({ ...f, cxBanco:e.target.value }))}/></label>
+                <label style={lab}>Rende do CDI (%)<br/><input style={{ ...campo, width:90 }} inputMode="decimal" value={form.cxPct || ""} onChange={e => setForm(f => ({ ...f, cxPct:e.target.value }))}/></label></>}
               {form.id && <label style={lab}>Tirou em (vazio = ainda rendendo)<br/><input type="date" style={campo} value={form.saiu || ""} onChange={e => setForm(f => ({ ...f, saiu:e.target.value }))}/></label>}
               <Btn primary onClick={enviar}>Salvar</Btn>
               <Btn onClick={() => setForm(null)}>Cancelar</Btn>
+              {form.transf && <span style={{ fontSize:11.5, color:"#1E7B34", fontWeight:700, flexBasis:"100%" }}>✓ O valor sai do giro e entra na caixinha {form.para === "+" ? (form.cxNome || "nova") : (caixinhas.find(c => c.id === form.para)?.nome || "")} nesse dia (aparece em Investimentos).</span>}
               {form.modo === "tirar" && <span style={{ fontSize:11.5, color:P.suave, flexBasis:"100%" }}>Se tirou só uma parte, coloque só essa parte: o resto continua rendendo.</span>}
             </div>)}
         </div>)}
