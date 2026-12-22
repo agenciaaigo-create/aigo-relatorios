@@ -628,6 +628,30 @@ function TextCell({ value, onChange, onBlur, align, placeholder, bold }) {
     style={{ ...cellBase, textAlign:align || "left", fontWeight:bold ? 600 : 500 }}/>;
 }
 
+// Data digitada como texto ("03/2025" ou "12/07/2023"): o campo de data do Safari mostra a data de hoje quando está vazio
+// e só salva se dia, mês e ano forem preenchidos, então aqui é texto simples. dia=true guarda "AAAA-MM-DD", senão "AAAA-MM".
+function lerDataTxt(t, dia) {
+  t = String(t || "").trim(); if (!t) return "";
+  let m = t.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/), d, mes, a;
+  if (m) { a = +m[1]; mes = +m[2]; d = +(m[3] || 1); }
+  else if ((m = t.match(/^(\d{1,2})[/.\-\s](\d{1,2})[/.\-\s](\d{2}|\d{4})$/))) { d = +m[1]; mes = +m[2]; a = +m[3]; }
+  else if ((m = t.match(/^(\d{1,2})[/.\-\s](\d{2}|\d{4})$/))) { d = 1; mes = +m[1]; a = +m[2]; }
+  else return null;
+  if (a < 100) a += 2000;
+  if (mes < 1 || mes > 12 || d < 1 || d > 31 || a < 1990 || a > 2100) return null;
+  return dia ? `${a}-${pad(mes)}-${pad(Math.min(d, new Date(a, mes, 0).getDate()))}` : `${a}-${pad(mes)}`;
+}
+function DataCell({ value, onChange, dia = true, placeholder = "mês/ano", style }) {
+  const [txt, setTxt] = useState(null), [erro, setErro] = useState(false);
+  const mostra = v => { if (!v) return ""; const [a, m, d] = v.split("-"); return dia && d && d !== "01" ? `${d}/${m}/${a}` : `${m}/${a}`; };
+  const salvar = () => { if (txt == null) return; const v = lerDataTxt(txt, dia);
+    if (v === null) { setErro(true); return; } setErro(false); setTxt(null); if (v !== (value || "")) onChange(v); };
+  return <input className="fin-cell" value={txt ?? mostra(value)} placeholder={placeholder} title={erro ? "Não entendi a data. Escreva assim: 03/2025 ou 12/07/2023" : "Escreva o mês e o ano, ex.: 03/2025 (ou a data: 12/07/2023)"}
+    onFocus={() => setTxt(mostra(value))} onChange={e => { setTxt(e.target.value); setErro(false); }}
+    onBlur={salvar} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTxt(null); setErro(false); } }}
+    style={{ ...cellBase, fontWeight:600, ...(style || {}), ...(erro ? { outline:`2px solid ${P.vermelho}`, background:"#FDECEA" } : {}) }}/>;
+}
+
 function MoneyCell({ value, onChange }) {
   const [txt, setTxt] = useState(null);
   return <input className="fin-cell" inputMode="decimal"
@@ -3491,11 +3515,10 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
                   <td style={td}><TextCell value={c.nome} onChange={v => set({ nome:v })} bold placeholder="Nome do cliente"/></td>
                   <td style={td}><ChipSelect field="servico" value={c.servico} onChange={v => set({ servico:v })}/></td>
                   <td style={td}><MoneyCell value={c.valor} onChange={v => set({ valor:v })}/></td>
-                  <td style={td}><input type="date" className="fin-cell" value={c.inicio || ""} onChange={e => set({ inicio:e.target.value })}
-                    style={{ ...cellBase, color: c.inicio ? P.tinta : P.suave }}/></td>
+                  <td style={td}><DataCell value={c.inicio || ""} onChange={v => set({ inicio:v })}/></td>
                   <td style={{ ...td, ...(c.fim ? { background:"#FDECEA" } : {}) }}>{c.fim
                     ? <span style={{ display:"flex", alignItems:"center", gap:4, padding:"0 6px" }}>
-                        <input type="month" className="fin-cell" value={c.fim} onChange={e => set({ fim:e.target.value })} style={{ ...cellBase, width:110, color:P.vermelho, fontWeight:700 }}/>
+                        <DataCell dia={false} value={c.fim} onChange={v => { if (v) set({ fim:v }); }} style={{ width:90, color:P.vermelho, fontWeight:700 }}/>
                         <button onClick={() => set({ fim:"" })} title="Voltou a ser cliente" style={{ border:"none", background:"none", color:P.roxo2, cursor:"pointer", fontFamily:FONT, fontSize:11, fontWeight:800, whiteSpace:"nowrap" }}>↺ reativar</button></span>
                     : <button onClick={() => { const m = window.prompt(`Em que mês ${c.nome || "o cliente"} saiu? (mês/ano)`, `${mesHoje().slice(5)}/${mesHoje().slice(0, 4)}`);
                         const x = (m || "").match(/^\s*(\d{1,2})\s*\/\s*(\d{4})\s*$/); if (m != null && !x) { setMsg("⚠️ Escreva o mês assim: 12/2026"); return; }
