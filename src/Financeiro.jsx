@@ -297,6 +297,7 @@ body{background:${P.bg}}
 .fin-2col{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media (min-width:1100px){.fin-2col{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media (max-width:900px){.fin-giro-grid{grid-template-columns:1fr!important}}
+@media (max-width:700px){.fin-ano-ent{grid-template-columns:56px 1fr 60px!important}.fin-ano-ent>div:last-child{grid-column:1/-1}}
 .fin-carrossel{grid-column:1/-1}
 @media (min-width:1200px){.fin-carrossel{grid-column:span 3}}
 .fin-carrossel-trilho{display:grid;grid-auto-flow:column;grid-auto-columns:calc(100% - 34px);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
@@ -3984,6 +3985,13 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
   const melhorValor = vis.reduce((a, d) => d.valor > (a?.valor || 0) ? d : a, null);
   const pctTxt = (a, b) => a ? `${b >= a ? "+" : "−"}${Math.abs(Math.round((b - a) / a * 100))}%` : "";
   const analise = [];
+  // clientes ativos de hoje, separados pelo ano em que entraram
+  const porAno = {}; agora.forEach(c => { const a = c.ini ? c.ini.slice(0, 4) : "sem data"; (porAno[a] = porAno[a] || []).push(c); });
+  const anosEnt = Object.keys(porAno).sort((a, b) => (a === "sem data") - (b === "sem data") || b.localeCompare(a));
+  anosEnt.forEach(a => porAno[a].sort((x, y) => (x.ini || "").localeCompare(y.ini || "")));
+  const maxAno = Math.max(1, ...anosEnt.map(a => porAno[a].length));
+  const maisDeAno = agora.filter(c => c.ini && difMeses(c.ini, mesAtual) >= 12).length, desteAno = (porAno[String(hoje.getFullYear())] || []).length;
+  const mesCurto = ini => `${MESES[+ini.slice(5, 7) - 1].slice(0, 3).toLowerCase()}/${ini.slice(2, 4)}`;
   if (vis.length) { const ini = vis[0], fim = vis[vis.length - 1], d = fim.at.length - ini.at.length;
     if (vis.length > 1) analise.push(<>📈 Você começou {ano} com <b>{ini.at.length}</b> cliente{ini.at.length !== 1 ? "s" : ""} e {fim.k === mesAtual ? "está" : "terminou"} com <b>{fim.at.length}</b>: <b>{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "o mesmo número"}{d ? " no ano" : ""}</b>.</>);
     if (maxN) analise.push(<>🏆 O auge foi <b>{maxN} cliente{maxN > 1 ? "s" : ""}</b>, {faixaMeses(mesesMax)}{melhorValor ? <> ({brl(melhorValor.valor)} por mês no melhor mês, {melhorValor.nome.toLowerCase()})</> : ""}.</>);
@@ -4021,6 +4029,19 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
         {kpi("Dos que entraram, ficaram", entraram.length ? `${ficaram.length} de ${entraram.length}` : "—",
           entraram.length ? `${Math.round(ficaram.length / entraram.length * 100)}% continuam${foram.length ? ` · saíram: ${nomesTxt(foram)}` : " 🎉"}` : "", P.roxo)}
       </div>
+      {agora.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
+        <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🗓 Quando seus clientes ativos entraram</div>
+        <div style={{ fontSize:11, color:P.suave, marginBottom:6 }}>os {agora.length} clientes de hoje, separados pelo ano em que começaram (com o mês)</div>
+        {anosEnt.map(a => { const l = porAno[a]; return (
+          <div key={a} className="fin-ano-ent" style={{ display:"grid", gridTemplateColumns:"64px minmax(80px,200px) 64px 1fr", gap:10, alignItems:"center", padding:"7px 0", borderTop:`1px solid ${P.linha}` }}>
+            <b style={{ fontSize: a === "sem data" ? 12 : 15, color: a === "sem data" ? P.suave : P.roxo }}>{a}</b>
+            <div style={{ height:12, background:P.lilasClaro, borderRadius:4 }}><div style={{ height:"100%", width:`${l.length / maxAno * 100}%`, background: a === "sem data" ? P.suave : "#5B3FB0", borderRadius:4 }}/></div>
+            <span><b style={{ fontSize:15 }}>{l.length}</b> <span style={{ fontSize:11, color:P.suave }}>{Math.round(l.length / agora.length * 100)}%</span></span>
+            <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>{l.map(c => <span key={c.id} title={c.iniAuto ? "Sem início do contrato: usei o 1º pagamento" : ""} style={{ fontSize:11.5, fontWeight:700, background:"#F2EEFB", color:P.roxo, borderRadius:6, padding:"3px 8px" }}>
+              {c.nome}{c.ini && <span style={{ color:P.suave, fontWeight:600 }}> {mesCurto(c.ini)}</span>}</span>)}</div>
+          </div>); })}
+        <div style={{ background:"#F7F4FD", borderRadius:10, padding:"7px 12px", fontSize:12.5, marginTop:6 }}>💡 <b>{maisDeAno} dos {agora.length}</b> clientes de hoje estão com você há mais de 1 ano.{desteAno ? <> <b>{desteAno}</b> entraram em {hoje.getFullYear()}.</> : ""}</div>
+      </div>}
       {vis.length > 0 && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:12, padding:"0 16px 14px" }}>
         <GraficoClientes meses={vis} max={maxN}/>
         <GraficoEntraSai meses={vis}/>
