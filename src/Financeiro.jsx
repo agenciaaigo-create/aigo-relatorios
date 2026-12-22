@@ -296,6 +296,11 @@ body{background:${P.bg}}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#cfc6e8;border-radius:6px}
 .fin-2col{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media (min-width:1100px){.fin-2col{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media print{@page{margin:12mm}html,body{background:#fff!important}body.fin-imprimindo *:not(.fin-print-anc):not([data-imprimir]):not([data-imprimir] *){display:none!important}
+body.fin-imprimindo .fin-print-anc{display:block!important;margin:0!important;padding:0!important;overflow:visible!important;height:auto!important;max-height:none!important;position:static!important;min-height:0!important;box-shadow:none!important;border:none!important;background:#fff!important}
+body.fin-imprimindo [data-imprimir]{box-shadow:none!important;border:none!important}body.fin-imprimindo [data-imprimir] .fin-noprint{display:none!important}
+body.fin-imprimindo [data-imprimir] *{-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}body.fin-imprimindo .fin-print-so{display:block!important}}
+.fin-print-so{display:none}
 @media (max-width:900px){.fin-giro-grid{grid-template-columns:1fr!important}}
 @media (max-width:700px){.fin-peso{grid-template-columns:1fr 90px 40px!important}.fin-peso>div{display:none}.fin-ano-ent{grid-template-columns:56px 1fr 60px!important}.fin-ano-ent>div:last-child{grid-column:1/-1}}
 .fin-carrossel{grid-column:1/-1}
@@ -891,6 +896,20 @@ function Kpi({ label, value, sub, color }) {
 // ── Cabeçalho roxo dos blocos ──────────────────────────────────────────────
 // tira o emoji do começo do título (os blocos agora têm visual limpo)
 const semEmoji = t => typeof t === "string" ? t.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u, "") : t;
+// Exportar um quadro em PDF: imprime só ele (no Safari/Chrome: "Salvar como PDF")
+function exportarPDF(el, titulo) {
+  if (!el) return;
+  const anc = []; for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) { n.classList.add("fin-print-anc"); anc.push(n); }
+  el.setAttribute("data-imprimir", ""); document.body.classList.add("fin-imprimindo");
+  const tituloAntes = document.title; document.title = titulo;
+  let feito = false;
+  const fim = () => { if (feito) return; feito = true; anc.forEach(n => n.classList.remove("fin-print-anc")); el.removeAttribute("data-imprimir");
+    document.body.classList.remove("fin-imprimindo"); document.title = tituloAntes; window.removeEventListener("afterprint", fim); };
+  window.addEventListener("afterprint", fim);
+  setTimeout(() => { window.print(); setTimeout(fim, 1500); }, 60);
+}
+const rodapePDF = txt => <div className="fin-print-so" style={{ fontSize:10.5, color:"#6B6386", padding:"0 16px 12px" }}>{txt} · exportado do Financeiro ai.go em {new Date().toLocaleDateString("pt-BR")} às {new Date().toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" })}</div>;
+
 function Cabeca({ titulo, sub, children, cor }) {
   const c = cor && !TEMA_ESC ? cor : P.roxo2;
   return (
@@ -898,7 +917,7 @@ function Cabeca({ titulo, sub, children, cor }) {
       <span style={{ width:4, height:16, borderRadius:2, background:c }}/>
       <div style={{ fontSize:13.5, fontWeight:800 }}>{semEmoji(titulo)}</div>
       {sub && <div style={{ fontSize:11.5, color:P.suave, fontWeight:500 }}>{sub}</div>}
-      {children && <div style={{ marginLeft:"auto", display:"flex", gap:6, flexWrap:"wrap" }}>{children}</div>}
+      {children && <div className="fin-noprint" style={{ marginLeft:"auto", display:"flex", gap:6, flexWrap:"wrap" }}>{children}</div>}
     </div>
   );
 }
@@ -3750,6 +3769,7 @@ const corTipo = n => { const c = corChip("tipo", n) || CHIPS.tipo.find(o => o[0]
   const [r, g, bl] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);   // cor muito clara (ex.: Ensaio) → usa a cor do texto do chip
   return .299 * r + .587 * g + .114 * bl > .8 ? (CHIPS.tipo.find(o => o[0] === n)?.[2] || "#7A6FA0") : c; };
 function BalancoFoto({ rows, ano, onPick, onVerLinhas, fotoNomes = [] }) {
+  const raiz = useRef(null);
   const fotoSet = new Set(fotoNomes);
   // ensaios de Natal: receitas com Serviço "Natal" também entram, como tipo "Natal"
   const rs = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao))) && r.mes.startsWith(`${ano}-`) && (r.valor || r.descricao));
@@ -3770,8 +3790,8 @@ function BalancoFoto({ rows, ano, onPick, onVerLinhas, fotoNomes = [] }) {
     <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" }}>{l}</div>
     <div style={{ fontSize:19, fontWeight:900, color:P.roxo, marginTop:2 }}>{v}</div><div style={{ fontSize:11, color:P.suave }}>{sub}</div></div>;
   return (
-    <div style={caixaBloco}>
-      <Cabeca titulo="📸 Balanço da fotografia" sub={String(ano)}/>
+    <div ref={raiz} style={caixaBloco}>
+      <Cabeca titulo="📸 Balanço da fotografia" sub={String(ano)}><HeadBtn onClick={() => exportarPDF(raiz.current, `Balanco fotografia ${ano}`)}>📄 Exportar PDF</HeadBtn></Cabeca>
       {!rs.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Nenhuma receita de Fotografia em {ano}. Nas Receitas, escolha "Fotografia" em Serviço e o tipo do ensaio na coluna Fotografia.</div> : <>
       <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
         {kpi(`Ensaios em ${ano}`, total, ativos ? `média de ${(total / ativos).toFixed(1).replace(".", ",")} por mês` : "")}
@@ -3803,6 +3823,7 @@ function BalancoFoto({ rows, ano, onPick, onVerLinhas, fotoNomes = [] }) {
       </div>
       <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}>Conta as receitas de Fotografia pelo tipo (coluna Fotografia) e as de Natal como ensaio de Natal. Sinal, Todas as fotos e Foto Extra entram no valor, mas não contam como ensaio. Clique num tipo para ver esses ensaios grifados no mês, ou no cartão para abrir o mês.</div>
       </>}
+      {rodapePDF(`Balanço da fotografia ${ano}`)}
     </div>
   );
 }
@@ -3939,6 +3960,7 @@ function GraficoEntraSai({ meses }) {
 }
 
 function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, onMeta, setMsg }) {
+  const raiz = useRef(null);
   const [organizar, setOrganizar] = useState(false), [arrasta, setArrasta] = useState(null), [sobre, setSobre] = useState(null);
   const [juntar, setJuntar] = useState(false), [verTodos, setVerTodos] = useState(false), [seN, setSeN] = useState("1"), [seV, setSeV] = useState("");
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
@@ -4018,7 +4040,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
   const chip = (txt, tipo, onClick, key) => { const st = { in:["#E6F5EA", P.verde], out:["#FDECEA", P.vermelho], esp:["#FFF4E0", "#8A6500"] }[tipo];
     return <button key={key || txt} onClick={e => { e.stopPropagation(); onClick && onClick(); }} style={{ display:"block", width:"100%", textAlign:"left", border:"none", fontFamily:FONT,
       fontSize:11, fontWeight:700, padding:"3px 7px", borderRadius:6, marginTop:4, background:st[0], color:st[1], cursor: onClick ? "pointer" : "default" }}>{txt}</button>; };
-  const aviso = (txt, botao, acao) => <div style={{ margin:"12px 16px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"9px 14px", fontSize:12.5,
+  const aviso = (txt, botao, acao) => <div className="fin-noprint" style={{ margin:"12px 16px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"9px 14px", fontSize:12.5,
     display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}><span style={{ flex:"1 1 300px" }}>{txt}</span>{botao && <Btn primary onClick={acao}>{botao}</Btn>}</div>;
   // ordem dos quadros (↕ Organizar): fica salva em clientes._ordem, igual em todos os aparelhos
   const NOMES_BLOCO = { topo:"Números do topo", metas:"🎯 Suas metas", entraram:"🗓 Quando seus clientes ativos entraram", peso:"⚠️ Quanto cada cliente pesa",
@@ -4054,7 +4076,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
     </div>);
   const blocos = {
     topo: <>
-      <div style={{ display:"flex", gap:6, alignItems:"center", padding:"14px 16px 0", fontSize:11.5, fontWeight:700, color:P.suave }}>Contar:
+      <div className="fin-noprint" style={{ display:"flex", gap:6, alignItems:"center", padding:"14px 16px 0", fontSize:11.5, fontWeight:700, color:P.suave }}>Contar:
         {[["ano", `Só ${ano}`], ["tudo", "Desde o início"]].map(([k, t]) => <button key={k} onClick={() => setPeriodo(k)} style={{ border:"none", borderRadius:999, padding:"5px 11px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer",
           background: periodo === k ? P.roxo : P.lilasClaro, color: periodo === k ? "#fff" : P.roxo }}>{t}</button>)}</div>
       <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"10px 16px 14px" }}>
@@ -4080,7 +4102,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
                 <div style={{ height:12, background:"#E5DEF6", borderRadius:6, overflow:"hidden" }}><div style={{ height:"100%", width:`${pc}%`, background:"linear-gradient(90deg,#7B4FD6,#3B1C7E)", borderRadius:6 }}/></div>
                 <div style={{ fontSize:11.5, color:P.suave, marginTop:5 }}>{falta > 0 ? <>faltam <b style={{ color:P.tinta }}>{campo === "valor" ? brl(falta) : `${falta} cliente${falta > 1 ? "s" : ""}`}</b> · {Math.round(pc)}%{campo === "valor" && ticket ? <> · uns <b style={{ color:P.tinta }}>{Math.ceil(falta / ticket)} cliente{Math.ceil(falta / ticket) > 1 ? "s" : ""}</b> no ticket médio</> : ""}</> : <b style={{ color:P.verde }}>meta batida! 🎉</b>}
                   {" · "}<button onClick={() => mudarMeta(campo, perg, meta)} style={{ border:"none", background:"none", padding:0, fontFamily:FONT, fontSize:11.5, fontWeight:800, color:P.roxo2, cursor:"pointer" }}>✎ mudar meta</button></div>
-              </> : <div style={{ marginTop:6 }}><Btn onClick={() => mudarMeta(campo, perg, 0)}>+ Definir meta</Btn></div>}
+              </> : <div style={{ marginTop:6 }}><span className="fin-noprint"><Btn onClick={() => mudarMeta(campo, perg, 0)}>+ Definir meta</Btn></span><span className="fin-print-so" style={{ fontSize:12, color:P.suave }}>sem meta definida</span></div>}
             </div>; })}
         </div>
       </div>}
@@ -4112,7 +4134,7 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{c.nome}</span>
           <div style={{ height:10, background:P.lilasClaro, borderRadius:4 }}><div style={{ height:"100%", width:`${(c.valor || 0) / (maior.valor || 1) * 100}%`, background:"#5B3FB0", borderRadius:4 }}/></div>
           <span style={{ textAlign:"right", color:P.suave, fontWeight:600 }}>{brl(c.valor || 0)}</span><b style={{ textAlign:"right", color:P.roxo }}>{Math.round(pctDe(c.valor || 0))}%</b></div>)}
-        {pesos.length > 5 && <button onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:"6px 0 0", fontFamily:FONT, fontSize:12, fontWeight:800, color:P.roxo2, cursor:"pointer" }}>{verTodos ? "ver menos" : `+ ver os outros ${pesos.length - 5}`}</button>}
+        {pesos.length > 5 && <button className="fin-noprint" onClick={() => setVerTodos(x => !x)} style={{ border:"none", background:"none", padding:"6px 0 0", fontFamily:FONT, fontSize:12, fontWeight:800, color:P.roxo2, cursor:"pointer" }}>{verTodos ? "ver menos" : `+ ver os outros ${pesos.length - 5}`}</button>}
         <div style={{ background: pctDe(maior.valor || 0) > 20 ? "#FDECEA" : "#FFF4E0", color: pctDe(maior.valor || 0) > 20 ? "#9B2C22" : "#6B4A00", borderRadius:10, padding:"7px 12px", fontSize:12.5, marginTop:8 }}>
           💡 Se <b>{maior.nome}</b> sair, o valor por mês cai para <b>{brl(totalHoje - (maior.valor || 0))}</b> (−{Math.round(pctDe(maior.valor || 0))}%).{" "}
           {pctDe(maior.valor || 0) > 20 ? <>Esse cliente passa de 20% sozinho: vale cuidar bem dele e buscar outros para diluir o risco.</> : <>Ninguém passa de 20% sozinho: a carteira está bem dividida 👍</>}</div>
@@ -4168,15 +4190,17 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
     </>,
   };
   return (
-    <div style={caixaBloco}>
+    <div ref={raiz} style={caixaBloco}>
       <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · baseado na aba Clientes`}>
         {cls.length > 0 && (organizar ? <Btn primary onClick={() => setOrganizar(false)} style={{ padding:"6px 12px" }}>✓ Pronto</Btn> : <HeadBtn onClick={() => setOrganizar(true)}>↕ Organizar</HeadBtn>)}
+        {cls.length > 0 && !organizar && <HeadBtn onClick={() => { setVerTodos(true); setTimeout(() => exportarPDF(raiz.current, `Balanco ai.go ${ano}`), 120); }}>📄 Exportar PDF</HeadBtn>}
         <HeadBtn onClick={() => setJuntar(true)}>🔗 Juntar nomes{soltos.size ? ` (${soltos.size})` : ""}</HeadBtn></Cabeca>
       {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
       {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
       {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> e sem nenhuma receita ligada ({nomesTxt(semInicio)}). Preencha o início em 👥 Clientes → ☰ Editar ou junte o nome em 🔗 Juntar nomes.</>)}
       {organizar ? painelOrganizar : ordemVis.map(k => <Fragment key={k}>{blocos[k]}</Fragment>)}
       </>}
+      {rodapePDF(`Balanço ai.go ${ano} · ${periodo === "tudo" ? "contando desde o início" : `contando só ${ano}`}`)}
       {juntar && <JuntarNomes clientes={clientes} rows={rows} onSalvarCliente={onSalvarCliente} setMsg={setMsg} onFechar={() => setJuntar(false)}/>}
     </div>
   );
