@@ -3432,7 +3432,19 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 }
 
 // ── Clientes (aba Geral da Empresa): quem paga e quanto, como na sua planilha ──
-function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
+function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg, onSalvarAgora }) {
+  const [salvando, setSalvando] = useState(false), [salvoTxt, setSalvoTxt] = useState("");
+  async function salvarTudo() {
+    if (!onSalvarAgora || salvando) return;
+    setSalvando(true);
+    const r = await onSalvarAgora();
+    setSalvando(false);
+    const h = new Date(), hora = `${pad(h.getHours())}:${pad(h.getMinutes())}`;
+    setSalvoTxt(r === "erro" ? "⚠️ não salvou na nuvem" : `✓ salvo às ${hora}`);
+    setMsg(r === "ok" ? `✅ Tudo salvo na nuvem às ${hora}. Pode fechar ou abrir no outro aparelho.`
+      : r === "sem" ? `✅ Salvo neste aparelho às ${hora} (a nuvem não está ligada).`
+      : "⚠️ Não consegui salvar na nuvem agora (sem internet?). Está guardado neste aparelho e o site tenta de novo sozinho.");
+  }
   const todos = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado).map(([id, c]) => ({ id, ...c }))
     .sort((a, b) => (a.ord || 0) - (b.ord || 0));
   // 🧹 repetidos: mesmo nome mais de uma vez na lista (fica o primeiro)
@@ -3535,8 +3547,12 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg }) {
           </tbody>
         </table>
       </div>
-      <button onClick={novo} style={{ width:"100%", textAlign:"left", border:"none", background:P.lilasClaro, color:P.roxo, fontFamily:FONT,
-        fontSize:12, fontWeight:700, padding:"8px 14px", cursor:"pointer" }}>+ Adicionar cliente</button>
+      <div style={{ display:"flex", alignItems:"center", background:P.lilasClaro }}>
+        <button onClick={novo} style={{ flex:1, textAlign:"left", border:"none", background:"transparent", color:P.roxo, fontFamily:FONT,
+          fontSize:12, fontWeight:700, padding:"8px 14px", cursor:"pointer" }}>+ Adicionar cliente</button>
+        {salvoTxt && <span style={{ fontSize:12, fontWeight:800, color: salvoTxt.startsWith("✓") ? P.verde : P.vermelho }}>{salvoTxt}</span>}
+        {onSalvarAgora && <div style={{ padding:"5px 10px" }}><Btn primary onClick={salvarTudo} disabled={salvando}>{salvando ? "Salvando…" : "💾 Salvar"}</Btn></div>}
+      </div>
       </>}
       {vista === "tabela" && <div style={{ display:"flex", borderTop:`1px solid ${P.linha}` }}>
         {[["Clientes", String(lista.length)], ["Total por mês", brl(total)], ["Ticket médio", lista.length ? brl(total / lista.length) : "—"]].map(([l, v], i) => (
@@ -4124,7 +4140,7 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
 }
 
 const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço foto"], ["balancoAigo", "💜 Balanço ai.go"]];
-function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onEditRow, onAddRow, onRemoveRow }) {
+function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
   const [det, setDet] = useState(() => { try { return localStorage.getItem("aigo-fin-geral-det") === "1"; } catch { return false; } });
@@ -4158,7 +4174,7 @@ function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCl
     </div>
   );
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
-    <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
+    <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg} onSalvarAgora={onSalvarAgora}/></div>;
   if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} setMsg={setMsg}/></div>;
   if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
@@ -4430,7 +4446,16 @@ function FinanceiroApp({ senha, sair }) {
   // ── Nuvem: manda o que este aparelho tem e recebe tudo já juntado com os outros aparelhos ──
   const atual = useRef({ rows, apagados, cores, clientes, invest, faturas });
   atual.current = { rows, apagados, cores, clientes, invest, faturas };
-  const sync = useRef({ rodando:false, pendente:false });
+  const sync = useRef({ rodando:false, pendente:false, ultimo:null });
+  // botão "Salvar": termina o campo que está sendo editado, manda para a nuvem e espera a resposta
+  async function salvarAgora() {
+    document.activeElement?.blur?.();
+    await new Promise(r => setTimeout(r, 400));
+    sync.current.ultimo = null;
+    await sincronizar();
+    for (let i = 0; i < 40 && (sync.current.rodando || sync.current.pendente || !sync.current.ultimo); i++) await new Promise(r => setTimeout(r, 250));
+    return sync.current.ultimo || "erro";
+  }
   async function sincronizar() {
     if (sync.current.rodando) { sync.current.pendente = true; return; }
     sync.current.rodando = true;
@@ -4443,7 +4468,7 @@ function FinanceiroApp({ senha, sair }) {
       });
       if (resp.status === 401) { sair(); return; }
       const out = await resp.json().catch(() => ({}));
-      if (resp.status === 503 && out.semNuvem) { setNuvem({ estado:"sem", quando:null }); return; }
+      if (resp.status === 503 && out.semNuvem) { sync.current.ultimo = "sem"; setNuvem({ estado:"sem", quando:null }); return; }
       if (!resp.ok) throw new Error(out.error || `HTTP ${resp.status}`);
       if (atual.current.rows !== enviado.rows || atual.current.apagados !== enviado.apagados || atual.current.cores !== enviado.cores || atual.current.clientes !== enviado.clientes || atual.current.invest !== enviado.invest || atual.current.faturas !== enviado.faturas) {
         sync.current.pendente = true;          // mudou algo enquanto enviava: manda de novo antes de aplicar
@@ -4456,8 +4481,10 @@ function FinanceiroApp({ senha, sair }) {
         if (out.invest && typeof out.invest === "object" && JSON.stringify(out.invest) !== JSON.stringify(enviado.invest)) setInvest(out.invest);
         if (out.faturas && typeof out.faturas === "object" && JSON.stringify(out.faturas) !== JSON.stringify(enviado.faturas)) setFaturas(out.faturas);
       }
+      if (!sync.current.pendente) sync.current.ultimo = "ok";
       setNuvem({ estado:"ok", quando:new Date() });
     } catch {
+      sync.current.ultimo = "erro";
       setNuvem({ estado:"erro", quando:null });
     } finally {
       sync.current.rodando = false;
@@ -5195,7 +5222,7 @@ function FinanceiroApp({ senha, sair }) {
             </div>
           );
         })()}
-        {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg}
+        {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg} onSalvarAgora={salvarAgora}
           onVerLinhas={(m, ids, txt) => { setAba(m); setDestaque(new Set(ids)); setFiltro(FILTRO0);
             setMsg(`🔎 ${txt}: ${ids.length} lançamento${ids.length > 1 ? "s" : ""} grifado${ids.length > 1 ? "s" : ""} em amarelo nas Receitas.`);
             setTimeout(() => document.querySelector(`tr[data-id="${ids[0]}"]`)?.scrollIntoView({ behavior:"smooth", block:"center" }), 350); }}
