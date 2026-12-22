@@ -3871,7 +3871,11 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
       valor: at.reduce((t, c) => t + (c.valor || 0), 0) };
   });
   const agora = cls.filter(c => ativoEm(c, mesAtual)), semInicio = cls.filter(c => !c.ini && !c.fim && !primeiro[c.id]);
-  const entraram = meses.flatMap(d => d.entrou), sairam = meses.flatMap(d => d.saiu);
+  const [periodo, setPeriodo] = useState("ano");   // "ano" = só este ano · "tudo" = desde o primeiro cliente
+  const noPeriodo = k => !!k && k <= mesAtual && (periodo === "tudo" || k.startsWith(`${ano}-`));
+  const entraram = cls.filter(c => noPeriodo(c.ini)).sort((a, b) => a.ini.localeCompare(b.ini)), sairam = cls.filter(c => noPeriodo(c.fim));
+  const ficaram = entraram.filter(c => !c.fim || c.fim > mesAtual), foram = entraram.filter(c => c.fim && c.fim <= mesAtual);
+  const quando = periodo === "tudo" ? "desde o início" : `em ${ano}`;
   const dAtual = meses.find(d => d.k === mesAtual);
   const nomesTxt = arr => arr.slice(0, 4).map(c => c.nome).join(", ") + (arr.length > 4 ? "…" : "");
   const [abertos, setAbertos] = useState(() => new Set());
@@ -3891,10 +3895,15 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
       {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
       {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
       {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> e sem nenhuma receita ligada ({nomesTxt(semInicio)}). Preencha o início em 👥 Clientes → ☰ Editar ou junte o nome em 🔗 Juntar nomes.</>)}
-      <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"14px 16px" }}>
+      <div style={{ display:"flex", gap:6, alignItems:"center", padding:"14px 16px 0", fontSize:11.5, fontWeight:700, color:P.suave }}>Contar:
+        {[["ano", `Só ${ano}`], ["tudo", "Desde o início"]].map(([k, t]) => <button key={k} onClick={() => setPeriodo(k)} style={{ border:"none", borderRadius:999, padding:"5px 11px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer",
+          background: periodo === k ? P.roxo : P.lilasClaro, color: periodo === k ? "#fff" : P.roxo }}>{t}</button>)}</div>
+      <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"10px 16px 14px" }}>
         {kpi("Clientes ativos", agora.length, `${brl(agora.reduce((t, c) => t + (c.valor || 0), 0))} por mês`)}
-        {kpi(`Entraram em ${ano}`, `+${entraram.length}`, nomesTxt(entraram) || "ninguém com início neste ano", P.verde)}
-        {kpi(`Saíram em ${ano}`, sairam.length ? `−${sairam.length}` : "0", nomesTxt(sairam) || "ninguém encerrou 🎉", sairam.length ? P.vermelho : P.verde)}
+        {kpi(`Entraram ${quando}`, `+${entraram.length}`, nomesTxt(entraram) || "ninguém com início nesse período", P.verde)}
+        {kpi(`Saíram ${quando}`, sairam.length ? `−${sairam.length}` : "0", nomesTxt(sairam) || "ninguém encerrou 🎉", sairam.length ? P.vermelho : P.verde)}
+        {kpi("Dos que entraram, ficaram", entraram.length ? `${ficaram.length} de ${entraram.length}` : "—",
+          entraram.length ? `${Math.round(ficaram.length / entraram.length * 100)}% continuam${foram.length ? ` · saíram: ${nomesTxt(foram)}` : " 🎉"}` : "", P.roxo)}
         {dAtual && kpi(`Pagaram ${dAtual.nome.toLowerCase()}`, `${dAtual.pagaram.length} de ${dAtual.at.length}`,
           dAtual.faltam.length ? `faltam ${brl(dAtual.faltam.reduce((t, c) => t + (c.valor || 0), 0))}` : "todos pagaram ✓", dAtual.faltam.length ? P.roxo : P.verde)}
       </div>
