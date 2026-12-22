@@ -3939,6 +3939,7 @@ function GraficoEntraSai({ meses }) {
 }
 
 function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente, onMeta, setMsg }) {
+  const [organizar, setOrganizar] = useState(false), [arrasta, setArrasta] = useState(null), [sobre, setSobre] = useState(null);
   const [juntar, setJuntar] = useState(false), [verTodos, setVerTodos] = useState(false), [seN, setSeN] = useState("1"), [seV, setSeV] = useState("");
   const hoje = new Date(), mesAtual = mesKey(hoje.getFullYear(), hoje.getMonth());
   const mapa = mapaNomes(clientes), nomes = clientes._nomes || {}, foto = new Set(nomes.foto || []), ign = new Set(nomes.ign || []);
@@ -4019,13 +4020,40 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
       fontSize:11, fontWeight:700, padding:"3px 7px", borderRadius:6, marginTop:4, background:st[0], color:st[1], cursor: onClick ? "pointer" : "default" }}>{txt}</button>; };
   const aviso = (txt, botao, acao) => <div style={{ margin:"12px 16px 0", background:"#FFF7E6", border:"1px solid #F2D49B", borderRadius:12, padding:"9px 14px", fontSize:12.5,
     display:"flex", gap:8, flexWrap:"wrap", alignItems:"center" }}><span style={{ flex:"1 1 300px" }}>{txt}</span>{botao && <Btn primary onClick={acao}>{botao}</Btn>}</div>;
-  return (
-    <div style={caixaBloco}>
-      <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · baseado na aba Clientes`}>
-        <HeadBtn onClick={() => setJuntar(true)}>🔗 Juntar nomes{soltos.size ? ` (${soltos.size})` : ""}</HeadBtn></Cabeca>
-      {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
-      {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
-      {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> e sem nenhuma receita ligada ({nomesTxt(semInicio)}). Preencha o início em 👥 Clientes → ☰ Editar ou junte o nome em 🔗 Juntar nomes.</>)}
+  // ordem dos quadros (↕ Organizar): fica salva em clientes._ordem, igual em todos os aparelhos
+  const NOMES_BLOCO = { topo:"Números do topo", metas:"🎯 Suas metas", entraram:"🗓 Quando seus clientes ativos entraram", peso:"⚠️ Quanto cada cliente pesa",
+    previsao:"🔮 Previsão", graficos:"📊 Gráficos", analise:"📝 Análise do ano", meses:"📅 Cartões dos meses" };
+  const PADRAO_BLOCOS = ["topo", "metas", "entraram", "peso", "graficos", "analise", "previsao", "meses"];
+  const salvaOrdem = clientes._ordem || {};
+  const ordem = [...(salvaOrdem.ordem || []).filter(k => NOMES_BLOCO[k]), ...PADRAO_BLOCOS.filter(k => !(salvaOrdem.ordem || []).includes(k))];
+  const ocultos = new Set(salvaOrdem.ocultos || []);
+  const ordemVis = ordem.filter(k => !ocultos.has(k));
+  const gravarOrdem = (novaOrdem, novosOcultos) => onSalvarCliente("_ordem", { ordem: novaOrdem, ocultos: [...novosOcultos] });
+  const mover = (k, d) => { const o = [...ordem], i = o.indexOf(k), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; gravarOrdem(o, ocultos); };
+  const soltarEm = (de, para) => { if (!de || de === para) return; const o = ordem.filter(k => k !== de); o.splice(o.indexOf(para) + (ordem.indexOf(de) < ordem.indexOf(para) ? 1 : 0), 0, de); gravarOrdem(o, ocultos); };
+  const alternar = k => { const n = new Set(ocultos); n.has(k) ? n.delete(k) : n.add(k); gravarOrdem(ordem, n); };
+  const seta = (txt, on, fn, titulo) => <button onClick={fn} disabled={!on} title={titulo} style={{ border:`1px solid ${P.lilas}`, borderRadius:8, background:P.papel, color:P.roxo, fontFamily:FONT, fontSize:13, fontWeight:900,
+    padding:"3px 10px", cursor: on ? "pointer" : "default", opacity: on ? 1 : .35 }}>{txt}</button>;
+  const painelOrganizar = (
+    <div style={{ padding:"12px 16px 16px" }}>
+      <div style={{ background:P.lilasClaro, borderRadius:10, padding:"8px 12px", fontSize:12.5, color:P.roxo, marginBottom:10 }}>↕ Arraste os quadros pelo <b>⠿</b> ou use as setas. 👁 esconde ou mostra o quadro. Fica salvo nos seus aparelhos.</div>
+      {ordem.map((k, i) => { const off = ocultos.has(k);
+        return <div key={k} data-bloco={k} draggable onDragStart={e => { setArrasta(k); e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", k); } catch {} }}
+          onDragOver={e => { e.preventDefault(); if (sobre !== k) setSobre(k); }} onDragEnd={() => { setArrasta(null); setSobre(null); }}
+          onDrop={e => { e.preventDefault(); soltarEm(arrasta, k); setArrasta(null); setSobre(null); }}
+          style={{ display:"flex", alignItems:"center", gap:10, border:`2px dashed ${sobre === k && arrasta && arrasta !== k ? P.roxo2 : P.lilas}`, borderRadius:12, padding:"9px 12px", marginBottom:8,
+            background: arrasta === k ? "#fff" : "#FBFAFE", opacity: arrasta === k ? .5 : off ? .55 : 1 }}>
+          <span style={{ fontSize:18, color:P.suave, cursor:"grab", userSelect:"none" }} title="Arraste para mudar de lugar">⠿</span>
+          <b style={{ fontSize:13, color: off ? P.suave : P.roxo, textDecoration: off ? "line-through" : "none" }}>{NOMES_BLOCO[k]}</b>
+          {off && <span style={{ fontSize:11, color:P.suave }}>(escondido)</span>}
+          <span style={{ marginLeft:"auto", display:"flex", gap:6 }}>
+            {seta("↑", i > 0, () => mover(k, -1), "Subir")}{seta("↓", i < ordem.length - 1, () => mover(k, 1), "Descer")}
+            <button onClick={() => alternar(k)} title={off ? "Mostrar" : "Esconder"} style={{ border:`1px solid ${P.lilas}`, borderRadius:8, background: off ? P.lilasClaro : P.papel, fontFamily:FONT, fontSize:12, padding:"3px 9px", cursor:"pointer" }}>{off ? "🙈" : "👁"}</button></span>
+        </div>; })}
+      <button onClick={() => gravarOrdem(PADRAO_BLOCOS, new Set())} style={{ border:"none", background:"none", padding:"4px 0", fontFamily:FONT, fontSize:11.5, fontWeight:700, color:P.roxo2, cursor:"pointer" }}>↺ voltar para a ordem original</button>
+    </div>);
+  const blocos = {
+    topo: <>
       <div style={{ display:"flex", gap:6, alignItems:"center", padding:"14px 16px 0", fontSize:11.5, fontWeight:700, color:P.suave }}>Contar:
         {[["ano", `Só ${ano}`], ["tudo", "Desde o início"]].map(([k, t]) => <button key={k} onClick={() => setPeriodo(k)} style={{ border:"none", borderRadius:999, padding:"5px 11px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer",
           background: periodo === k ? P.roxo : P.lilasClaro, color: periodo === k ? "#fff" : P.roxo }}>{t}</button>)}</div>
@@ -4037,6 +4065,8 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
         {kpi("Dos que entraram, ficaram", entraram.length ? `${ficaram.length} de ${entraram.length}` : "—",
           entraram.length ? `${Math.round(ficaram.length / entraram.length * 100)}% continuam${foram.length ? ` · saíram: ${nomesTxt(foram)}` : " 🎉"}` : "", P.roxo)}
       </div>
+    </>,
+    metas: <>
       {agora.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🎯 Suas metas</div>
         <div style={{ fontSize:11, color:P.suave, marginBottom:8 }}>você define e o site mostra quanto falta</div>
@@ -4054,6 +4084,8 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
             </div>; })}
         </div>
       </div>}
+    </>,
+    entraram: <>
       {agora.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🗓 Quando seus clientes ativos entraram</div>
         <div style={{ fontSize:11, color:P.suave, marginBottom:6 }}>os {agora.length} clientes de hoje, separados pelo ano em que começaram (com o mês)</div>
@@ -4067,6 +4099,8 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           </div>); })}
         <div style={{ background:"#F7F4FD", borderRadius:10, padding:"7px 12px", fontSize:12.5, marginTop:6 }}>💡 <b>{maisDeAno} dos {agora.length}</b> clientes de hoje estão com você há mais de 1 ano.{desteAno ? <> <b>{desteAno}</b> entraram em {hoje.getFullYear()}.</> : ""}</div>
       </div>}
+    </>,
+    peso: <>
       {agora.length > 1 && totalHoje > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>⚠️ Quanto cada cliente pesa no faturamento</div>
         <div style={{ fontSize:11, color:P.suave }}>do total de {brl(totalHoje)} por mês</div>
@@ -4083,6 +4117,8 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           💡 Se <b>{maior.nome}</b> sair, o valor por mês cai para <b>{brl(totalHoje - (maior.valor || 0))}</b> (−{Math.round(pctDe(maior.valor || 0))}%).{" "}
           {pctDe(maior.valor || 0) > 20 ? <>Esse cliente passa de 20% sozinho: vale cuidar bem dele e buscar outros para diluir o risco.</> : <>Ninguém passa de 20% sozinho: a carteira está bem dividida 👍</>}</div>
       </div>}
+    </>,
+    previsao: <>
       {agora.length > 0 && totalHoje > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>🔮 Previsão</div>
         <div style={{ fontSize:11, color:P.suave, marginBottom:8 }}>se os clientes de hoje continuarem</div>
@@ -4101,13 +4137,19 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
           por mês → {anoProx} fatura <b style={{ color:P.verde }}>{brl((totalHoje + seNum * seVal) * 12)}</b> <span style={{ color:P.suave }}>(+{brl(seNum * seVal * 12)})</span>
         </div>
       </div>}
+    </>,
+    graficos: <>
       {vis.length > 0 && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:12, padding:"0 16px 14px" }}>
         <GraficoClientes meses={vis} max={maxN}/>
         <GraficoEntraSai meses={vis}/>
       </div>}
+    </>,
+    analise: <>
       {analise.length > 0 && <div style={{ margin:"0 16px 14px", border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 16px" }}>
         <div style={{ fontWeight:900, fontSize:13, color:P.roxo }}>Análise de {ano}</div>
         <ul style={{ margin:"4px 0 0", paddingLeft:20 }}>{analise.map((t, i) => <li key={i} style={{ fontSize:12.5, margin:"6px 0", lineHeight:1.45 }}>{t}</li>)}</ul></div>}
+    </>,
+    meses: <>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))", gap:10, padding:"0 16px 16px" }}>
         {meses.filter(d => !d.futuro && (d.at.length || d.saiu.length)).map(d => {
           return (
@@ -4123,6 +4165,17 @@ function BalancoAigo({ rows, ano, clientes, onPick, onVerLinhas, onSalvarCliente
       </div>
       <div style={{ fontSize:10.5, color:P.suave, padding:"0 16px 12px" }}><b>Entrou</b> = mês do “Início do contrato” (se estiver vazio, o mês do primeiro pagamento). <b>Saiu</b> = mês em que você encerrou o contrato (👥 Clientes → ☰ Editar).
         <b> Valor do mês</b> = soma do valor mensal dos clientes ativos naquele mês.</div>
+    </>,
+  };
+  return (
+    <div style={caixaBloco}>
+      <Cabeca titulo="💜 Balanço ai.go" sub={`${ano} · baseado na aba Clientes`}>
+        {cls.length > 0 && (organizar ? <Btn primary onClick={() => setOrganizar(false)} style={{ padding:"6px 12px" }}>✓ Pronto</Btn> : <HeadBtn onClick={() => setOrganizar(true)}>↕ Organizar</HeadBtn>)}
+        <HeadBtn onClick={() => setJuntar(true)}>🔗 Juntar nomes{soltos.size ? ` (${soltos.size})` : ""}</HeadBtn></Cabeca>
+      {!cls.length ? <div style={{ padding:22, fontSize:12.5, color:P.suave, textAlign:"center" }}>Cadastre seus clientes na aba 👥 Clientes para ver o balanço.</div> : <>
+      {soltos.size > 0 && aviso(<>🔗 <b>{soltos.size} nome{soltos.size > 1 ? "s" : ""} nas receitas</b> ainda não {soltos.size > 1 ? "estão ligados" : "está ligado"} a um cliente. Enquanto isso, esses pagamentos não contam.</>, "Juntar nomes", () => setJuntar(true))}
+      {semInicio.length > 0 && aviso(<>🗓 <b>{semInicio.length} cliente{semInicio.length > 1 ? "s" : ""} sem “Início do contrato”</b> e sem nenhuma receita ligada ({nomesTxt(semInicio)}). Preencha o início em 👥 Clientes → ☰ Editar ou junte o nome em 🔗 Juntar nomes.</>)}
+      {organizar ? painelOrganizar : ordemVis.map(k => <Fragment key={k}>{blocos[k]}</Fragment>)}
       </>}
       {juntar && <JuntarNomes clientes={clientes} rows={rows} onSalvarCliente={onSalvarCliente} setMsg={setMsg} onFechar={() => setJuntar(false)}/>}
     </div>
