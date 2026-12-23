@@ -58,6 +58,11 @@ const ler = v => { try { return v ? JSON.parse(v) : null; } catch { return null;
 // Clientes (aba Geral): { id: { nome, servico, valor, inicio, info, ord, upd, apagado } } e "_meta": { valor, upd }.
 // Por cliente, fica a versão mais recente (apagado:true = removido).
 const txt = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+// _hist.anos: { "2025": [ {mkt, foto, ent, sai, inv} × 12 ] } (cada número pode faltar)
+const limparHist = anos => { const out = {}; if (!anos || typeof anos !== "object") return out;
+  Object.entries(anos).slice(0, 30).forEach(([a, ms]) => { if (!/^\d{4}$/.test(a) || !Array.isArray(ms)) return;
+    out[a] = ms.slice(0, 12).map(m => { const o = {}; ["mkt", "foto", "ent", "sai", "inv"].forEach(k => { const n = Number(m && m[k]); if (m && m[k] != null && m[k] !== "" && isFinite(n)) o[k] = Math.round(n * 100) / 100; }); return o; }); });
+  return out; };
 const lista = (v, max = 600) => (Array.isArray(v) ? v : []).filter(x => typeof x === "string" && x).slice(0, max).map(x => x.slice(0, 120));
 function juntarClientes(a = {}, b = {}) {
   const out = { ...a };
@@ -65,6 +70,7 @@ function juntarClientes(a = {}, b = {}) {
     if (!v || typeof v !== "object" || typeof id !== "string" || id.length > 80) continue;
     const limpo = id === "_meta" ? { valor: Number(v.valor) || 0, clientes: Number(v.clientes) || 0, upd: Number(v.upd) || 0 }
       : id === "_datas" ? { info: txt(v.info, 600), upd: Number(v.upd) || 0 }   // datas temáticas da aba Geral, separadas por "|"
+      : id === "_hist" ? { anos: limparHist(v.anos), upd: Number(v.upd) || 0 }   // números de anos antigos (colados da planilha)
       : id === "_ordem" ? { ordem: lista(v.ordem, 20), ocultos: lista(v.ocultos, 20), upd: Number(v.upd) || 0 }   // ordem dos quadros do Balanço ai.go
       : id === "_nomes" ? { foto: lista(v.foto), ign: lista(v.ign), upd: Number(v.upd) || 0 }   // nomes das receitas: de fotografia / não é cliente
       : { nome: txt(v.nome, 120), servico: txt(v.servico, 60), valor: Number(v.valor) || 0, inicio: txt(v.inicio, 10),
