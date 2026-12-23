@@ -68,7 +68,7 @@ function juntarClientes(a = {}, b = {}) {
   const out = { ...a };
   for (const [id, v] of Object.entries(b || {})) {
     if (!v || typeof v !== "object" || typeof id !== "string" || id.length > 80) continue;
-    const limpo = id === "_meta" ? { valor: Number(v.valor) || 0, clientes: Number(v.clientes) || 0, upd: Number(v.upd) || 0 }
+    const limpo = id === "_meta" ? { valor: Number(v.valor) || 0, clientes: Number(v.clientes) || 0, cresc: Number(v.cresc) || 0, upd: Number(v.upd) || 0 }
       : id === "_datas" ? { info: txt(v.info, 600), upd: Number(v.upd) || 0 }   // datas temáticas da aba Geral, separadas por "|"
       : id === "_hist" ? { anos: limparHist(v.anos), upd: Number(v.upd) || 0 }   // números de anos antigos (colados da planilha)
       : id === "_ordem" ? { ordem: lista(v.ordem, 20), ocultos: lista(v.ocultos, 20), upd: Number(v.upd) || 0 }   // ordem dos quadros do Balanço ai.go
