@@ -4456,6 +4456,27 @@ function GraficoAnos({ series, fmt }) {
     </div>
   </div>;
 }
+
+function GraficoBarrasAno({ barras, meta }) {
+  const todas = meta ? [...barras, meta] : barras, n = todas.length;
+  const W = 560, H = 270, base = H - 30, topo = 46, mx = Math.max(1, ...todas.map(b => b.v)) * 1.02;
+  const passo = (W - 40) / n, bw = Math.min(84, passo * .6), x = i => 20 + i * passo + (passo - bw) / 2, h = v => v / mx * (base - topo);
+  const mil = v => v >= 1e6 ? `R$ ${(v / 1e6).toFixed(1).replace(".", ",")} mi` : `R$ ${Math.round(v / 1000)} mil`;
+  const cores = ["#D9CEF3", "#B9A6E6", "#9A80DE", P.lilas, P.roxo2, P.roxo];
+  return <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", fontFamily:FONT }}>
+    <line x1={10} x2={W - 10} y1={base} y2={base} stroke={P.linha}/>
+    {todas.map((b, i) => { const ehMeta = meta && i === n - 1, y = base - h(b.v), cor = cores[Math.max(0, cores.length - barras.length + i)] || P.roxo;
+      return <g key={b.ano}>
+        {ehMeta ? <rect x={x(i)} y={y} width={bw} height={h(b.v)} rx={8} fill="#FFF4E8" stroke={P.laranja} strokeWidth={2} strokeDasharray="6 4"/>
+          : <rect x={x(i)} y={y} width={bw} height={h(b.v)} rx={8} fill={cor} opacity={b.parcial ? .85 : 1}/>}
+        {ehMeta && <text x={x(i) + bw / 2} y={y - 26} textAnchor="middle" fontSize="12" fontWeight="800" fill={P.laranja}>🎯 meta</text>}
+        <text x={x(i) + bw / 2} y={y - 9} textAnchor="middle" fontSize="13" fontWeight="900" fill={P.tinta}>{mil(b.v)}</text>
+        <text x={x(i) + bw / 2} y={H - 10} textAnchor="middle" fontSize="13" fontWeight="800" fill={ehMeta ? P.laranja : P.roxo}>{b.ano}{b.parcial ? "*" : ""}</text>
+        {b.pct != null && <g><rect x={x(i) - (passo - bw) / 2 - 24} y={base - h(b.v) / 2 - 12} width={48} height={22} rx={11} fill={b.pct >= 0 ? "#E8F6EC" : "#FDECEC"}/>
+          <text x={x(i) - (passo - bw) / 2} y={base - h(b.v) / 2 + 3} textAnchor="middle" fontSize="11" fontWeight="900" fill={b.pct >= 0 ? P.verde : P.vermelho}>{b.pct >= 0 ? "+" : "−"}{Math.abs(Math.round(b.pct))}%</text></g>}
+      </g>; })}
+  </svg>;
+}
 function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const raiz = useRef(null);
   const [qual, setQual] = useState("din"), [colar, setColar] = useState(false), [par, setPar] = useState(null);   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
@@ -4542,6 +4563,24 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
     if (cur.melhor != null) fraseD.push(<>🏆 Melhor mês de {cur.ano}: <b>{MESES[cur.melhor].toLowerCase()}</b> ({brl(cur.ms[cur.melhor].ent)}).</>);
   }
   const serieD = linD.slice(-3).map(l => ({ ano:l.ano, v:l.ms.map(x => x ? x.ent : null) }));
+  // ── meta do próximo ano ──
+  const metaCresc = clientes._meta?.cresc || 20;
+  const linHoje = dLin(anoHoje), linAnt = dLin(anoHoje - 1);
+  const parcialHoje = linHoje && linHoje.nMeses < 12;
+  const baseMeta = linHoje ? (parcialHoje && linHoje.nMeses ? linHoje.ent / linHoje.nMeses * 12 : linHoje.ent) : 0;
+  const metaAno = baseMeta * (1 + metaCresc / 100), anoMeta = anoHoje + 1;
+  const shareMkt = linHoje && linHoje.ent && linHoje.mkt != null ? linHoje.mkt / linHoje.ent : 0.5;
+  const ativosHoje = cls.filter(c => ativoEm(c, mesAtual)), ticketAigo = ativosHoje.length ? ativosHoje.reduce((t, c) => t + (c.valor || 0), 0) / ativosHoje.length : 0;
+  const fotoHoje = linF.find(l => l.ano === anoHoje), ticketFoto = fotoHoje?.ticket || 0;
+  const mktMeta = metaAno * shareMkt, fotoMeta = metaAno - mktMeta, mktBase = baseMeta * shareMkt, fotoBase = baseMeta - mktBase;
+  const cliFaltam = ticketAigo ? Math.max(0, Math.ceil((mktMeta - mktBase) / 12 / ticketAigo)) : 0;
+  const ensaiosMeta = ticketFoto ? Math.round(fotoMeta / ticketFoto) : 0;
+  const barrasAno = linD.slice(-4).map(l => { const pv = dLin(l.ano - 1), g = pv ? compara(l, pv) : null; return { ano:l.ano, v:l.ent, pct: g ? g.pct : null, parcial: l.atual && l.nMeses < 12 }; });
+  const mudarCresc = v => { onSalvarCliente && onSalvarCliente("_meta", { ...(clientes._meta || {}), cresc:v }); setMsg && setMsg(`🎯 Meta: crescer ${v}% em ${anoMeta}.`); };
+  const mil = v => `R$ ${Math.round(v / 1000).toLocaleString("pt-BR")} mil`;
+  const cardM = (l, v, sub, bg = "#FFF4E8", cor = "#A0560F") => <div style={{ flex:"1 1 150px", background:bg, borderRadius:12, padding:"10px 12px", minWidth:0 }}>
+    <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".07em", color:cor, textTransform:"uppercase" }}>{l}</div>
+    <div style={{ fontSize:18, fontWeight:900, color:P.tinta, marginTop:2 }}>{v}</div><div style={{ fontSize:11, color:P.suave }}>{sub}</div></div>;
   const cresc = (lin, i, campo) => { if (!i) return <span style={{ color:P.suave }}>—</span>; const a = lin[i - 1][campo], b = lin[i][campo];
     if (!a) return <span style={{ color:P.suave }}>—</span>; const pc = Math.round((b - a) / a * 100);
     return <b style={{ color: pc >= 0 ? P.verde : P.vermelho }}>{pc >= 0 ? "+" : "−"}{Math.abs(pc)}%</b>; };
@@ -4568,6 +4607,34 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
       {colar && <ColarAnos hist={histA} onFechar={() => setColar(false)} onSalvar={(a, dados) => {
         const anos = { ...histA }; if (dados) anos[a] = dados; else delete anos[a];
         onSalvarCliente && onSalvarCliente("_hist", { ...(clientes._hist || {}), anos }); setMsg && setMsg(dados ? `📥 Números de ${a} salvos.` : `🗑 Números de ${a} apagados.`); }}/>}
+      {linHoje && baseMeta > 0 && <div className="fin-2col" style={{ padding:"14px 16px 0" }}>
+        <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
+          <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>📊 Quanto entrou por ano + meta</div>
+          <div style={{ fontSize:11.5, color:P.suave, marginBottom:4 }}>uma barra por ano, com o % que cresceu · a laranja é a meta de {anoMeta}</div>
+          <GraficoBarrasAno barras={barrasAno} meta={{ ano:anoMeta, v:metaAno, pct:metaCresc }}/>
+          {barrasAno.some(b => b.parcial) && <div style={{ fontSize:10.5, color:P.suave }}>* {anoHoje} até hoje ({linHoje.nMeses} {linHoje.nMeses > 1 ? "meses" : "mês"}); o % compara os mesmos meses.</div>}
+        </div>
+        <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
+          <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>🎯 Traçar a meta de {anoMeta}</div>
+          <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>escolha quanto quer crescer e o site faz as contas (a partir de {anoHoje}: {brl(baseMeta)}{parcialHoje ? ", contando os 12 meses no ritmo de hoje" : ""})</div>
+          <div className="fin-noprint" style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", fontSize:12.5, fontWeight:700, marginBottom:10 }}>Crescer:
+            {[10, 20, 30, 50].map(v => <button key={v} onClick={() => mudarCresc(v)} style={{ border:`1.5px solid ${metaCresc === v ? P.laranja : P.linha}`, background: metaCresc === v ? P.laranja : P.papel,
+              color: metaCresc === v ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>+{v}%</button>)}
+            <button onClick={() => { const t = window.prompt("Quanto você quer crescer? (em %)", String(metaCresc)); if (t == null) return; const v = Math.round(parseValor(t)); if (v > 0) mudarCresc(v); }}
+              style={{ border:`1.5px solid ${![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.linha}`, background: ![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.papel,
+              color: ![10, 20, 30, 50].includes(metaCresc) ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>{![10, 20, 30, 50].includes(metaCresc) ? `+${metaCresc}%` : "outro…"}</button></div>
+          <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
+            {cardM(`Meta de ${anoMeta}`, mil(metaAno), `+${metaCresc}% · ${brl(metaAno - baseMeta)} a mais`)}
+            {cardM("Por mês", mil(metaAno / 12), `em média (hoje: ${mil(baseMeta / 12)})`)}
+            {cardM("Faltam", ticketAigo ? `+${cliFaltam} cliente${cliFaltam !== 1 ? "s" : ""}` : "—", ticketAigo ? `na ai.go, com o ticket de hoje (${brl(ticketAigo)})` : "sem clientes ativos")}
+          </div>
+          <div style={{ display:"flex", gap:10, flexWrap:"wrap", marginTop:10 }}>
+            {cardM("💜 Marketing", mil(mktMeta), `+${mil(mktMeta - mktBase)} · ${Math.round(shareMkt * 100)}% do total`, "#F7F4FD", P.suave)}
+            {cardM("📸 Fotografia", mil(fotoMeta), `+${mil(fotoMeta - fotoBase)}${ensaiosMeta ? ` · ~${ensaiosMeta} ensaios` : ""}`, "#F7F4FD", P.suave)}
+          </div>
+          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing e fotografia. Ensaios pelo ticket médio de {anoHoje}{ticketFoto ? ` (${brl(ticketFoto)})` : ""}.</div>
+        </div>
+      </div>}
       {fraseD.length > 0 && <ul style={{ margin:"14px 16px 0", padding:"10px 14px 10px 28px", background:"#EFF8F1", borderRadius:12, fontSize:12.5, lineHeight:1.75 }}>
         {fraseD.map((f, i) => <li key={i}>{f}</li>)}</ul>}
       {bloco("💰 Dinheiro ano a ano", <>quanto entrou e saiu da empresa · {linD.some(l => l.planilha) ? `${linD.filter(l => l.planilha).map(l => l.ano).join(" e ")} da sua planilha, o resto do site` : "tudo do site"}</>, !linD.length
