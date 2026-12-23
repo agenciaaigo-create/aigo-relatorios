@@ -4372,14 +4372,131 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
   );
 }
 
-const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"], ["balanco", "📸 Balanço foto"], ["balancoAigo", "💜 Balanço ai.go"]];
-function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
+
+// ── Comparar anos: ai.go e fotografia, um ano por linha ──
+function GraficoAnos({ series, fmt }) {
+  const [dica, setDica] = useState(null);
+  const W = 1100, H = 230, L = 50, R = 10, T = 14, B = 26, mx = Math.max(1, ...series.flatMap(s => s.v.filter(x => x != null)));
+  const x = m => L + m * (W - L - R) / 11, y = v => T + (H - T - B) * (1 - v / mx);
+  const cores = [P.lilas, "#B9A6E6", P.laranja, P.roxo2, P.roxo];
+  return <div style={{ position:"relative" }}>
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block" }} onMouseLeave={() => setDica(null)}>
+      {[0, .5, 1].map(f => <g key={f}><line x1={L} x2={W - R} y1={y(mx * f)} y2={y(mx * f)} stroke={P.linha}/>
+        <text x={L - 6} y={y(mx * f) + 3} textAnchor="end" fontSize="9" fill={P.suave}>{fmt(mx * f, true)}</text></g>)}
+      {MESES.map((n, m) => <text key={n} x={x(m)} y={H - 8} textAnchor="middle" fontSize="9.5" fill={P.suave}>{n.slice(0, 3)}</text>)}
+      {series.map((s, i) => { const c = cores[cores.length - series.length + i] || P.roxo, pts = s.v.map((v, m) => v == null ? null : [x(m), y(v)]);
+        const d = pts.reduce((a, pt, m) => !pt ? a : a + (a && pts[m - 1] ? " L" : " M") + pt.join(","), "");
+        return <g key={s.ano}><path d={d} fill="none" stroke={c} strokeWidth={i === series.length - 1 ? 3 : 2}/>
+          {pts.map((pt, m) => pt && <circle key={m} cx={pt[0]} cy={pt[1]} r={i === series.length - 1 ? 3.5 : 2.5} fill={c}/>)}</g>; })}
+      {MESES.map((n, m) => <rect key={n} x={x(m) - (W - L - R) / 22} y={0} width={(W - L - R) / 11} height={H} fill="transparent" onMouseEnter={() => setDica(m)}/>)}
+      {dica != null && <line x1={x(dica)} x2={x(dica)} y1={T} y2={H - B} stroke={P.lilas} strokeDasharray="3 3"/>}
+    </svg>
+    <div style={{ display:"flex", gap:14, flexWrap:"wrap", fontSize:11.5, fontWeight:700, color:P.suave, marginTop:4 }}>
+      {series.map((s, i) => <span key={s.ano} style={{ display:"inline-flex", alignItems:"center", gap:5 }}><i style={{ width:14, height:4, borderRadius:2, background:cores[cores.length - series.length + i] }}/>{s.ano}</span>)}
+      {dica != null && <span style={{ marginLeft:"auto", color:P.tinta }}><b>{MESES[dica]}:</b> {series.map(s => `${s.ano} ${s.v[dica] == null ? "—" : fmt(s.v[dica])}`).join(" · ")}</span>}
+    </div>
+  </div>;
+}
+function ComparaAnos({ rows, clientes, ano }) {
+  const raiz = useRef(null);
+  const [qual, setQual] = useState("aigo");   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
+  const hoje = new Date(), anoHoje = hoje.getFullYear(), mesAtual = mesKey(anoHoje, hoje.getMonth());
+  // ai.go
+  const mapa = mapaNomes(clientes), primeiro = {}; let inicioDados = "";
+  rows.filter(ehReceitaAigo).forEach(r => { const id = mapa[semAcento(r.descricao)]; if (!inicioDados || r.mes < inicioDados) inicioDados = r.mes;
+    if (id && (!primeiro[id] || r.mes < primeiro[id])) primeiro[id] = r.mes; });
+  const cls = Object.entries(clientes).filter(([id, c]) => !id.startsWith("_") && !c.apagado && c.nome?.trim()).map(([id, c]) =>
+    ({ ...c, id, ini: (c.inicio || "").slice(0, 7) || (primeiro[id] && primeiro[id] > inicioDados ? primeiro[id] : "") }));
+  const ativoEm = (c, k) => (!c.ini || c.ini <= k) && (!c.fim || c.fim > k);
+  const semData = cls.filter(c => !c.ini).length;
+  const anoIni = Math.min(anoHoje, ...cls.filter(c => c.ini).map(c => +c.ini.slice(0, 4)));
+  const anosA = []; for (let a = anoIni; a <= anoHoje; a++) anosA.push(a);
+  const linA = anosA.map(a => {
+    const ks = MESES.map((_, m) => mesKey(a, m)).filter(k => k <= mesAtual), fimK = ks[ks.length - 1];
+    const porMes = MESES.map((_, m) => { const k = mesKey(a, m); return k > mesAtual ? null : cls.filter(c => ativoEm(c, k)); });
+    const fim = cls.filter(c => ativoEm(c, fimK));
+    return { ano:a, atual: a === anoHoje, fim: fim.length, max: Math.max(0, ...porMes.filter(Boolean).map(l => l.length)),
+      entraram: cls.filter(c => c.ini?.startsWith(`${a}-`)).length, sairam: cls.filter(c => c.fim?.startsWith(`${a}-`)).length,
+      valor: fim.reduce((t, c) => t + (c.valor || 0), 0), mesFim: MESES[+fimK.slice(5, 7) - 1],
+      serie: porMes.map(l => l == null ? null : l.reduce((t, c) => t + (c.valor || 0), 0)) };
+  });
+  // fotografia (mesma conta do Balanço foto)
+  const fotoSet = new Set(clientes._nomes?.foto || []);
+  const rsF = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao))) && (r.valor || r.descricao));
+  const tipoDe = r => PAGTO_FOTO.includes(r.tipo) ? r.tipo : r.servico === "Natal" ? "Natal" : (r.tipo || "Sem tipo");
+  const anosF = [...new Set(rsF.map(r => +r.mes.slice(0, 4)))].sort();
+  const linF = anosF.map(a => {
+    const tipos = {}, porMes = MESES.map((_, m) => { const k = mesKey(a, m), vistos = new Set(); let n = 0;
+      rsF.filter(r => r.mes === k).forEach(r => { const t = tipoDe(r); if (PAGTO_FOTO.includes(t)) return; const kk = `${semAcento(r.descricao) || r.id}|${t}`;
+        if (vistos.has(kk)) return; vistos.add(kk); n++; tipos[t] = (tipos[t] || 0) + 1; });
+      return { n, valor: rsF.filter(r => r.mes === k).reduce((t, r) => t + (r.valor || 0), 0), futuro: k > mesAtual }; });
+    const n = porMes.reduce((t, d) => t + d.n, 0), valor = porMes.reduce((t, d) => t + d.valor, 0);
+    const melhor = porMes.reduce((b, d, m) => d.n > (b ? porMes[b].n : 0) ? m : b, null);
+    const tipo = Object.entries(tipos).filter(([t]) => t !== "Sem tipo").sort((x, y) => y[1] - x[1])[0];
+    return { ano:a, atual: a === anoHoje, n, valor, ticket: n ? valor / n : 0, melhor: melhor == null ? "—" : MESES[melhor], tipo: tipo ? tipo[0] : "—",
+      serie: porMes.map(d => d.futuro && !d.n ? null : d.n) };
+  });
+  const cresc = (lin, i, campo) => { if (!i) return <span style={{ color:P.suave }}>—</span>; const a = lin[i - 1][campo], b = lin[i][campo];
+    if (!a) return <span style={{ color:P.suave }}>—</span>; const pc = Math.round((b - a) / a * 100);
+    return <b style={{ color: pc >= 0 ? P.verde : P.vermelho }}>{pc >= 0 ? "+" : "−"}{Math.abs(pc)}%</b>; };
+  const th = { background:P.thBg, color:P.roxo, fontSize:10.5, fontWeight:800, textAlign:"right", padding:"8px 12px", whiteSpace:"nowrap" };
+  const td = { padding:"9px 12px", borderBottom:`1px solid ${P.linha}`, textAlign:"right", fontWeight:600, fontSize:12.5, whiteSpace:"nowrap" };
+  const nomeAno = l => <td style={{ ...td, textAlign:"left" }}><b>{l.ano}</b>{l.atual && <small style={{ color:P.suave, fontWeight:600 }}> até hoje</small>}</td>;
+  const sinal = (n, c, s) => <b style={{ color: n ? c : P.suave }}>{n ? `${s}${n}` : "0"}</b>;
+  const bloco = (titulo, sub, conteudo) => <div style={{ padding:"14px 16px 4px" }}>
+    <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>{titulo}</div><div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>{sub}</div>{conteudo}</div>;
+  const fmtA = (v, curto) => curto ? (v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v))) : brl(v);
+  const serieA = linA.slice(-3).map(l => ({ ano:l.ano, v:l.serie })), serieF = linF.slice(-3).map(l => ({ ano:l.ano, v:l.serie }));
+  // resumo em frases
+  const frases = [];
+  const ua = linA[linA.length - 1], pa = linA[linA.length - 2];
+  if (ua && pa && pa.valor) frases.push(<>💜 A ai.go fatura <b>{brl(ua.valor)}</b> por mês agora, contra <b>{brl(pa.valor)}</b> no fim de {pa.ano}: {cresc(linA, linA.length - 1, "valor")}.</>);
+  if (ua && pa) frases.push(<>👥 {ua.entraram} cliente{ua.entraram !== 1 ? "s" : ""} entrara{ua.entraram !== 1 ? "m" : ""} em {ua.ano} (em {pa.ano} foram {pa.entraram}); saíram {ua.sairam} (em {pa.ano}, {pa.sairam}).</>);
+  const uf = linF[linF.length - 1], pf = linF[linF.length - 2];
+  if (uf && pf && pf.n) frases.push(<>📸 Na fotografia foram <b>{uf.n} ensaios</b> em {uf.ano} contra <b>{pf.n}</b> em {pf.ano} ({cresc(linF, linF.length - 1, "n")} em ensaios), e entrou {brl(uf.valor)} contra {brl(pf.valor)} ({cresc(linF, linF.length - 1, "valor")}).</>);
+  return (
+    <div ref={raiz} style={caixaBloco}>
+      <Cabeca titulo="📈 Comparar anos" sub={`${anosA[0] === anoHoje && !anosF.length ? anoHoje : `${Math.min(anosA[0], anosF[0] || anoHoje)} a ${anoHoje}`}`}>
+        <HeadBtn onClick={() => exportarPDF(raiz.current, `Comparar anos ${anoHoje}`)}>📄 Exportar PDF</HeadBtn></Cabeca>
+      {frases.length > 0 && <ul style={{ margin:"14px 16px 0", padding:"10px 14px 10px 28px", background:"#F7F4FD", borderRadius:12, fontSize:12.5, lineHeight:1.7 }}>
+        {frases.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+      {bloco("💜 ai.go: ano a ano", "como a agência cresceu (pela aba Clientes: início e saída de cada um)", !cls.length
+        ? <div style={{ fontSize:12.5, color:P.suave, padding:"8px 0 12px" }}>Ainda não tem clientes na aba Clientes.</div>
+        : <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
+          <th style={{ ...th, textAlign:"left" }}>Ano</th><th style={th}>Clientes no fim do ano</th><th style={th}>Máximo</th><th style={th}>Entraram</th><th style={th}>Saíram</th><th style={th}>Valor por mês</th><th style={th}>Cresceu (valor)</th></tr></thead>
+          <tbody>{linA.map((l, i) => <tr key={l.ano} style={{ background: l.atual ? "#FBFAFE" : undefined }}>{nomeAno(l)}<td style={td}>{l.fim}</td><td style={td}>{l.max}</td>
+            <td style={td}>{sinal(l.entraram, P.verde, "+")}</td><td style={td}>{sinal(l.sairam, P.vermelho, "−")}</td>
+            <td style={td}>{brl(l.valor)} <small style={{ color:P.suave }}>({l.mesFim.slice(0, 3).toLowerCase()})</small></td><td style={td}>{cresc(linA, i, "valor")}</td></tr>)}</tbody></table>
+          {semData > 0 && <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>⚠️ {semData} cliente{semData > 1 ? "s" : ""} sem data de início conta{semData > 1 ? "m" : ""} em todos os anos. Coloque o início em 👥 Clientes para ficar certinho.</div>}</div>)}
+      {bloco("📸 Fotografia: ano a ano", "ensaios e quanto entrou (sinais e fotos extras entram no valor, não como ensaio)", !linF.length
+        ? <div style={{ fontSize:12.5, color:P.suave, padding:"8px 0 12px" }}>Nenhuma receita de Fotografia lançada ainda.</div>
+        : <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
+          <th style={{ ...th, textAlign:"left" }}>Ano</th><th style={th}>Ensaios</th><th style={th}>Tipo mais feito</th><th style={th}>Melhor mês</th><th style={th}>Entrou</th><th style={th}>Ticket médio</th><th style={th}>Cresceu (valor)</th></tr></thead>
+          <tbody>{linF.map((l, i) => <tr key={l.ano} style={{ background: l.atual ? "#FBFAFE" : undefined }}>{nomeAno(l)}<td style={td}>{l.n}</td><td style={td}>{l.tipo}</td><td style={td}>{l.melhor}</td>
+            <td style={td}>{brl(l.valor)}</td><td style={td}>{l.n ? brl(l.ticket) : "—"}</td><td style={td}>{cresc(linF, i, "valor")}</td></tr>)}</tbody></table>
+          {linF.length === 1 && <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>Só tem {linF[0].ano} lançado. Quando tiver outro ano, aparece a comparação.</div>}</div>)}
+      {bloco("📊 Mês a mês", "cada linha é um ano; passe o mouse para ver os números", <>
+        <div className="fin-noprint" style={{ display:"flex", gap:6, marginBottom:8 }}>
+          {[["aigo", "💜 ai.go: valor por mês"], ["foto", "📸 Ensaios por mês"]].map(([k, t]) => <button key={k} onClick={() => setQual(k)} style={{ border:`1.5px solid ${qual === k ? P.roxo : P.linha}`,
+            background: qual === k ? P.roxo : P.papel, color: qual === k ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>{t}</button>)}</div>
+        {qual === "aigo" ? (cls.length ? <GraficoAnos series={serieA} fmt={fmtA}/> : null) : (linF.length ? <GraficoAnos series={serieF} fmt={v => String(Math.round(v))}/> : <div style={{ fontSize:12.5, color:P.suave }}>Sem ensaios lançados.</div>)}
+        <div style={{ height:12 }}/></>)}
+      {rodapePDF("Comparar anos")}
+    </div>
+  );
+}
+
+const ABAS_BALANCO = [["aigo", "💜 ai.go"], ["foto", "📸 Fotografia"], ["anos", "📈 Comparar anos"]];
+const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"]];
+function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
   const [det, setDet] = useState(() => { try { return localStorage.getItem("aigo-fin-geral-det") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("aigo-fin-geral-det", det ? "1" : "0"); } catch {} }, [det]);
-  const [sub, setSub] = useState(() => { try { return localStorage.getItem("aigo-fin-geral-aba") || "resumo"; } catch { return "resumo"; } });
+  const [sub, setSub] = useState(() => { try { const v = localStorage.getItem("aigo-fin-geral-aba"); return ABAS_GERAL.some(([k]) => k === v) ? v : "resumo"; } catch { return "resumo"; } });
   useEffect(() => { try { localStorage.setItem("aigo-fin-geral-aba", sub); } catch {} }, [sub]);
+  const [bal, setBal] = useState(() => { try { const v = localStorage.getItem("aigo-fin-balanco-aba"); return ABAS_BALANCO.some(([k]) => k === v) ? v : "aigo"; } catch { return "aigo"; } });
+  useEffect(() => { try { localStorage.setItem("aigo-fin-balanco-aba", bal); } catch {} }, [bal]);
   const data = MESES.map((nome, m) => {
     const rs = rows.filter(r => r.mes === mesKey(ano, m));
     const sum = f => rs.filter(f).reduce((s, r) => s + r.valor, 0);
@@ -4406,10 +4523,17 @@ function Geral({ rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCl
           cursor:"pointer", background: sub === k ? P.roxo : "transparent", color: sub === k ? "#fff" : P.roxo, whiteSpace:"nowrap" }}>{t}</button>))}
     </div>
   );
+  if (modo === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+    <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+      {ABAS_BALANCO.map(([k, t]) => <button key={k} onClick={() => setBal(k)} aria-pressed={bal === k} style={{ border:`1.5px solid ${bal === k ? P.roxo : P.linha}`, borderRadius:12,
+        padding:"9px 18px", fontFamily:FONT, fontSize:13.5, fontWeight:800, cursor:"pointer", background: bal === k ? P.roxo : P.papel, color: bal === k ? "#fff" : P.roxo }}>{t}</button>)}
+    </div>
+    {bal === "aigo" && <BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/>}
+    {bal === "foto" && <BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/>}
+    {bal === "anos" && <ComparaAnos rows={rows} clientes={clientes} ano={ano}/>}
+  </div>;
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg} onSalvarAgora={onSalvarAgora}/></div>;
-  if (sub === "balancoAigo") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/></div>;
-  if (sub === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/></div>;
   if (sub === "maringa") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}<GastosMaringa rows={rows} ano={ano} onPick={onPick}/></div>;
   if (sub === "datas") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <DatasTematicas rows={rows} ano={ano} onPick={onPick} clientes={clientes} onSalvarDatas={l => onCliente("_datas", { info: l.join("|") })}
@@ -4748,7 +4872,7 @@ function FinanceiroApp({ senha, sair }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const mes = aba === "geral" || aba === "giro" ? null : mesKey(ano, aba);
+  const mes = aba === "geral" || aba === "giro" || aba === "balanco" ? null : mesKey(ano, aba);
   const rowsEsp = useMemo(() => rows.filter(r => ESPACOS[espaco].secoes.includes(r.secao)), [rows, espaco]);
   const doMes = useMemo(() => rowsEsp.filter(r => r.mes === mes), [rowsEsp, mes]);
   // Em Parcelas e Extras e em todas as tabelas do Pessoal, as linhas com parcela no Info (ex.: 3/10) ficam sempre no topo
@@ -4779,7 +4903,7 @@ function FinanceiroApp({ senha, sair }) {
 
   // ── análises: mês anterior, últimos 6 meses, avisos ──
   const analise = useMemo(() => {
-    if (aba === "geral" || aba === "giro") return null;
+    if (aba === "geral" || aba === "giro" || aba === "balanco") return null;
     const deslocar = n => { const d = new Date(ano, aba + n, 1); return { ano:d.getFullYear(), m:d.getMonth(), key:mesKey(d.getFullYear(), d.getMonth()) }; };
     const ant = deslocar(-1), prox = deslocar(1);
     const totais = key => {
@@ -5097,7 +5221,7 @@ function FinanceiroApp({ senha, sair }) {
     fr.readAsText(file);
   }
 
-  const titulo = aba === "geral" || aba === "giro" ? `Geral ${ano}` : `${MESES[aba]} ${ano}`;
+  const titulo = aba === "balanco" ? `Balanço ${ano}` : aba === "geral" || aba === "giro" ? `Geral ${ano}` : `${MESES[aba]} ${ano}`;
   // bolinha no mês: vermelha = conta atrasada; verde = tudo pago
   const pontoMes = MESES.map((_, i) => {
     const m = mesKey(ano, i), hj = hojeISO(), gs = rowsEsp.filter(r => r.mes === m && r.secao !== "receita" && r.valor > 0);
@@ -5140,7 +5264,7 @@ function FinanceiroApp({ senha, sair }) {
           <span style={{ fontWeight:700, fontSize:14, color:P.tinta, marginLeft:6 }}>Financeiro</span></div>
         {[["empresa", "empresa", "Empresa"], ["pessoal", "casa", "Pessoal"], ["invest", "invest", "Investimentos"]].map(([k, ic, t]) => {
           const on = k === "invest" ? investir : !investir && espaco === k;
-          return <button key={k} className={"fin-si" + (on ? " on" : "")} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" ? "geral" : a); } setSel(new Set()); }}>
+          return <button key={k} className={"fin-si" + (on ? " on" : "")} onClick={() => { if (k === "invest") { setInvestir(true); setAba(a => a === "balanco" ? "geral" : a); } else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" || (k !== "empresa" && a === "balanco") ? "geral" : a); } setSel(new Set()); }}>
             <Ic n={ic} s={16}/>{t}</button>; })}
         <div style={{ display:"flex", alignItems:"center", gap:4, margin:"18px 10px 6px", fontSize:11, fontWeight:800, letterSpacing:".1em", color:P.suave }}>
           <button onClick={() => setAno(a => a - 1)} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave, fontSize:14, padding:"0 4px" }}>‹</button>
@@ -5148,6 +5272,7 @@ function FinanceiroApp({ senha, sair }) {
           <button onClick={() => setAno(a => a + 1)} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave, fontSize:14, padding:"0 4px" }}>›</button></div>
         <button className={"fin-si" + (aba === "geral" ? " on" : "")} onClick={() => setAba("geral")}><Ic n="grafico" s={15}/>Geral</button>
         {investir && <button className={"fin-si" + (aba === "giro" ? " on" : "")} onClick={() => setAba("giro")}><span style={{ width:15, textAlign:"center" }}>💰</span>Giro</button>}
+        {!investir && !pessoal && <button className={"fin-si" + (aba === "balanco" ? " on" : "")} onClick={() => setAba("balanco")}><span style={{ width:15, textAlign:"center" }}>📊</span>Balanço</button>}
         {MESES.map((m, i) => (
           <button key={m} className={"fin-si sm" + (aba === i ? " on" : "")} onClick={() => setAba(i)}>{m}
             {!investir && pontoMes[i] && <i title={pontoMes[i] === "atraso" ? "Tem conta atrasada" : "Tudo pago"} style={{ width:7, height:7, borderRadius:"50%", marginLeft:"auto",
@@ -5163,7 +5288,7 @@ function FinanceiroApp({ senha, sair }) {
           <div className="fin-so-estreito" role="tablist" aria-label="Empresa ou pessoal" style={{ display:"inline-flex", background:P.lilasClaro, borderRadius:11, padding:3, gap:2 }}>
             {[["empresa", "empresa", "Empresa"], ["pessoal", "casa", "Pessoal"], ["invest", "invest", "Investimentos"]].map(([k, ic, t]) => {
               const on = k === "invest" ? investir : !investir && espaco === k;
-              return <button key={k} role="tab" aria-selected={on} onClick={() => { if (k === "invest") setInvestir(true); else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" ? "geral" : a); } setSel(new Set()); }}
+              return <button key={k} role="tab" aria-selected={on} onClick={() => { if (k === "invest") { setInvestir(true); setAba(a => a === "balanco" ? "geral" : a); } else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" || (k !== "empresa" && a === "balanco") ? "geral" : a); } setSel(new Set()); }}
                 style={{ border:"none", cursor:"pointer", fontFamily:FONT, fontSize:12.5, padding:"6px 12px", borderRadius:8, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:6,
                   background: on ? P.papel : "transparent", color: on ? P.roxo2 : P.suave, fontWeight: on ? 800 : 600, boxShadow: on ? "0 1px 3px rgba(0,0,0,.12)" : "none" }}>
                 <Ic n={ic} s={14}/><span className="fin-nome">{t}</span></button>; })}
@@ -5203,6 +5328,7 @@ function FinanceiroApp({ senha, sair }) {
         <div className="fin-tabs fin-so-estreito" style={{ display:"flex", overflowX:"auto", padding:"0 8px", maxWidth:"100%", borderTop:`1px solid ${P.linha}` }}>
           <button onClick={() => setAba("geral")} style={tab(aba === "geral")}>Geral</button>
           {investir && <button onClick={() => setAba("giro")} style={tab(aba === "giro")}>💰 Giro</button>}
+          {!investir && !pessoal && <button onClick={() => setAba("balanco")} style={tab(aba === "balanco")}>📊 Balanço</button>}
           {MESES.map((m, i) => <button key={m} onClick={() => setAba(i)} style={tab(aba === i)}>{m.slice(0, 3)}
             {!investir && pontoMes[i] && <i style={{ display:"inline-block", width:6, height:6, borderRadius:"50%", marginLeft:5, verticalAlign:"middle", background: pontoMes[i] === "atraso" ? P.vermelho : P.verde }}/>}</button>)}
         </div>
@@ -5361,7 +5487,7 @@ function FinanceiroApp({ senha, sair }) {
           </div>
         )}
 
-        {aba !== "geral" && (() => {
+        {aba !== "geral" && aba !== "balanco" && (() => {
           const comDados = doMes.filter(r => r.descricao || r.valor);
           const vizinhos = rowsEsp.filter(r => Math.abs(mesNum(r.mes) - mesNum(mes)) <= 1);
           const paresRep = acharRepetidos(vizinhos, repIgn).filter(([a, b]) => a.mes === mes || b.mes === mes);
@@ -5455,7 +5581,7 @@ function FinanceiroApp({ senha, sair }) {
             </div>
           );
         })()}
-        {aba === "geral" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg} onSalvarAgora={salvarAgora}
+        {aba === "geral" || aba === "balanco" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral modo={aba} rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg} onSalvarAgora={salvarAgora}
           onVerLinhas={(m, ids, txt) => { setAba(m); setDestaque(new Set(ids)); setFiltro(FILTRO0);
             setMsg(`🔎 ${txt}: ${ids.length} lançamento${ids.length > 1 ? "s" : ""} grifado${ids.length > 1 ? "s" : ""} em amarelo nas Receitas.`);
             setTimeout(() => document.querySelector(`tr[data-id="${ids[0]}"]`)?.scrollIntoView({ behavior:"smooth", block:"center" }), 350); }}
