@@ -4478,7 +4478,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
       entraram: cls.filter(c => c.ini?.startsWith(`${a}-`)).length, sairam: cls.filter(c => c.fim?.startsWith(`${a}-`)).length,
       valor: fim.reduce((t, c) => t + (c.valor || 0), 0), mesFim: MESES[+fimK.slice(5, 7) - 1],
       serie: porMes.map(l => l == null ? null : l.reduce((t, c) => t + (c.valor || 0), 0)) };
-  });
+  }).map(l => { const v = l.serie.filter(x => x != null && x > 0); return { ...l, media: v.length ? v.reduce((t, x) => t + x, 0) / v.length : 0, nMed: v.length }; });
   // fotografia (mesma conta do Balanço foto)
   const fotoSet = new Set(clientes._nomes?.foto || []);
   const rsF = rows.filter(r => r.secao === "receita" && (r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao))) && (r.valor || r.descricao));
@@ -4597,10 +4597,12 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
       {bloco("💜 ai.go: ano a ano", "como a agência cresceu (pela aba Clientes: início e saída de cada um)", !cls.length
         ? <div style={{ fontSize:12.5, color:P.suave, padding:"8px 0 12px" }}>Ainda não tem clientes na aba Clientes.</div>
         : <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
-          <th style={{ ...th, textAlign:"left" }}>Ano</th><th style={th}>Clientes no fim do ano</th><th style={th}>Máximo</th><th style={th}>Entraram</th><th style={th}>Saíram</th><th style={th}>Valor por mês</th><th style={th}>Cresceu (valor)</th></tr></thead>
+          <th style={{ ...th, textAlign:"left" }}>Ano</th><th style={th}>Clientes no fim do ano</th><th style={th}>Máximo</th><th style={th}>Entraram</th><th style={th}>Saíram</th><th style={th}>Média por mês</th><th style={th}>No fim do ano</th><th style={th}>Cresceu (média)</th></tr></thead>
           <tbody>{linA.map((l, i) => <tr key={l.ano} style={{ background: l.atual ? "#FBFAFE" : undefined }}>{nomeAno(l)}<td style={td}>{l.fim}</td><td style={td}>{l.max}</td>
             <td style={td}>{sinal(l.entraram, P.verde, "+")}</td><td style={td}>{sinal(l.sairam, P.vermelho, "−")}</td>
-            <td style={td}>{brl(l.valor)} <small style={{ color:P.suave }}>({l.mesFim.slice(0, 3).toLowerCase()})</small></td><td style={td}>{cresc(linA, i, "valor")}</td></tr>)}</tbody></table>
+            <td style={{ ...td, fontWeight:800 }}>{brl(l.media)}{l.nMed < 12 && <small style={{ color:P.suave }}> ({l.nMed} {l.nMed > 1 ? "meses" : "mês"})</small>}</td>
+            <td style={{ ...td, color:P.suave }}>{brl(l.valor)} <small>({l.mesFim.slice(0, 3).toLowerCase()})</small></td><td style={td}>{cresc(linA, i, "media")}</td></tr>)}</tbody></table>
+          <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>Média por mês = soma do valor dos clientes ativos em cada mês, dividida pelos meses do ano. No fim do ano = quanto estava em dezembro (ou no mês de hoje).</div>
           {semData > 0 && <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>⚠️ {semData} cliente{semData > 1 ? "s" : ""} sem data de início conta{semData > 1 ? "m" : ""} em todos os anos. Coloque o início em 👥 Clientes para ficar certinho.</div>}</div>)}
       {bloco("📸 Fotografia: ano a ano", "ensaios e quanto entrou (sinais e fotos extras entram no valor, não como ensaio)", !linF.length
         ? <div style={{ fontSize:12.5, color:P.suave, padding:"8px 0 12px" }}>Nenhuma receita de Fotografia lançada ainda.</div>
