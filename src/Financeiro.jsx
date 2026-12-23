@@ -4373,6 +4373,65 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
 }
 
 
+// ── números de anos antigos, colados da planilha ──
+const COLS_HIST = [["mkt", "Marketing"], ["foto", "Fotografia"], ["ent", "Entrou (total)"], ["sai", "Saiu"], ["inv", "Investimento"], ["", "não usar"]];
+const mesDoTexto = t => { const x = semAcento(t || "").replace(/[^a-z]/g, ""); if (x.length < 3) return -1; return MESES.findIndex(m => semAcento(m).startsWith(x.slice(0, 3)) && semAcento(m).slice(0, x.length) === x.slice(0, Math.min(x.length, semAcento(m).length))); };
+const colDoTitulo = t => { const x = semAcento(t || ""); return x.includes("market") ? "mkt" : x.includes("foto") ? "foto" : /entrada|entrou|total|receita|faturamento/.test(x) ? "ent"
+  : /said|saiu|gasto|despesa|custo/.test(x) ? "sai" : x.includes("invest") ? "inv" : ""; };
+function lerColado(txt) {
+  const linhas = String(txt || "").split(/\r?\n/).filter(l => l.trim()).map(l => (l.includes("\t") ? l.split("\t") : l.trim().split(/\s{2,}/)).map(c => c.trim()));
+  let titulo = null; const meses = [];
+  linhas.forEach(cs => { const i = cs.findIndex(c => mesDoTexto(c) >= 0 && !/\d/.test(c));
+    if (i < 0) { if (!meses.length && cs.some(c => colDoTitulo(c))) titulo = cs; return; }
+    meses.push({ m: mesDoTexto(cs[i]), i, vals: cs.slice(i + 1) }); });
+  if (!meses.length) return null;
+  const n = Math.max(...meses.map(x => x.vals.length)), i0 = meses[0].i;
+  const padrao = ["mkt", "foto", "ent", "sai", "inv"];
+  const cols = Array.from({ length:n }, (_, j) => titulo ? colDoTitulo(titulo[i0 + 1 + j]) : (padrao[j] || ""));
+  return { cols, meses: meses.map(x => ({ m: x.m, vals: x.vals.map(v => /\d/.test(v) ? parseValor(v) : null) })), titulo: !!titulo };
+}
+const entDoMes = o => !o ? null : o.ent != null ? o.ent : (o.mkt != null || o.foto != null) ? (o.mkt || 0) + (o.foto || 0) : null;
+function ColarAnos({ hist, onSalvar, onFechar }) {
+  const anoHoje = new Date().getFullYear(), anos = [4, 3, 2, 1].map(d => anoHoje - d);
+  const [ano, setAno] = useState(anoHoje - 1), [txt, setTxt] = useState(""), [cols, setCols] = useState(null);
+  const lido = useMemo(() => lerColado(txt), [txt]);
+  useEffect(() => { setCols(lido ? lido.cols : null); }, [lido]);
+  const c = cols || lido?.cols || [];
+  const dados = lido ? MESES.map((_, m) => { const x = lido.meses.find(y => y.m === m); if (!x) return {}; const o = {};
+    c.forEach((k, j) => { if (k && x.vals[j] != null) o[k] = x.vals[j]; }); return o; }) : null;
+  const nMeses = dados ? dados.filter(o => Object.keys(o).length).length : 0;
+  const temEnt = c.includes("ent") || c.includes("mkt") || c.includes("foto");
+  const ja = hist[ano];
+  const sel = { border:`1px solid ${P.linha}`, borderRadius:8, fontFamily:FONT, fontSize:11, fontWeight:800, color:P.roxo, padding:"3px 4px", background:P.papel, maxWidth:120 };
+  const td = { padding:"5px 8px", borderBottom:`1px solid ${P.linha}`, textAlign:"right", fontSize:12, whiteSpace:"nowrap" };
+  return <Janela titulo="📥 Números de anos antigos" onFechar={onFechar} largura={820}>
+    <div style={{ fontSize:12.5, color:P.suave, lineHeight:1.5, marginBottom:10 }}>Na planilha, selecione a linha do <b>título</b> (Mês, Marketing, Fotos…) até <b>DEZEMBRO</b>, aperte <b>⌘ C</b> e cole aqui embaixo com <b>⌘ V</b>.</div>
+    <div style={{ display:"flex", gap:6, alignItems:"center", marginBottom:10, fontSize:12.5, fontWeight:800, color:P.tinta, flexWrap:"wrap" }}>Ano:
+      {anos.map(a => <button key={a} onClick={() => setAno(a)} style={{ border:`1.5px solid ${ano === a ? P.roxo : P.linha}`, background: ano === a ? P.roxo : P.papel, color: ano === a ? "#fff" : P.roxo,
+        borderRadius:9, padding:"5px 12px", fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer" }}>{a}{hist[a] ? " ✓" : ""}</button>)}
+      {ja && <span style={{ fontSize:11.5, color:P.suave, fontWeight:600 }}>({ano} já tem números salvos: colar de novo troca)</span>}</div>
+    <textarea value={txt} onChange={e => setTxt(e.target.value)} placeholder={"Cole aqui (⌘ V)\n\nMês        Marketing     Fotos        Entrada …\nJANEIRO    R$ 6.070,00   R$ 3.499,13  …"} rows={5}
+      style={{ width:"100%", border:`2px dashed ${P.lilas}`, borderRadius:12, padding:10, fontFamily:"monospace", fontSize:11.5, background:"#FBFAFE", color:P.tinta, resize:"vertical" }}/>
+    {txt.trim() && !lido && <div style={{ background:"#FDECEC", color:P.vermelho, borderRadius:10, padding:"8px 12px", fontSize:12.5, fontWeight:700, marginTop:8 }}>Não achei os meses (JANEIRO, FEVEREIRO…). Copie junto a coluna do mês.</div>}
+    {lido && <>
+      <div style={{ background: nMeses ? "#E8F6EC" : "#FDECEC", color: nMeses ? P.verde : P.vermelho, borderRadius:10, padding:"8px 12px", fontSize:12.5, fontWeight:700, margin:"10px 0 8px" }}>
+        {nMeses ? `✅ Entendi ${nMeses} ${nMeses > 1 ? "meses" : "mês"} de ${ano}. Confira se cada coluna está com o nome certo:` : "Não achei números."}</div>
+      <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
+        <th style={{ ...td, textAlign:"left", background:P.thBg, color:P.roxo, fontSize:11 }}>Mês</th>
+        {c.map((k, j) => <th key={j} style={{ ...td, background:P.thBg }}><select value={k} onChange={e => setCols(cs => (cs || c).map((x, i) => i === j ? e.target.value : x))} style={sel}>
+          {COLS_HIST.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></th>)}</tr></thead>
+        <tbody>{lido.meses.map(x => <tr key={x.m}><td style={{ ...td, textAlign:"left", fontWeight:700 }}>{MESES[x.m]}</td>
+          {c.map((k, j) => <td key={j} style={{ ...td, color: k ? P.tinta : P.suave, textDecoration: k ? "none" : "line-through" }}>{x.vals[j] == null ? "—" : brl(x.vals[j])}</td>)}</tr>)}</tbody></table></div>
+      {!temEnt && <div style={{ fontSize:11.5, color:P.vermelho, marginTop:6 }}>Escolha qual coluna é o total que entrou (ou Marketing e Fotografia).</div>}
+      {!c.includes("ent") && c.includes("mkt") && c.includes("foto") && <div style={{ fontSize:11.5, color:P.suave, marginTop:6 }}>Sem coluna de total: o site soma Marketing + Fotografia.</div>}
+    </>}
+    <div style={{ display:"flex", gap:8, justifyContent:"flex-end", marginTop:14, flexWrap:"wrap" }}>
+      {ja && <Btn onClick={() => { if (window.confirm(`Apagar os números de ${ano}?`)) { onSalvar(ano, null); onFechar(); } }} style={{ marginRight:"auto", color:P.vermelho }}>🗑 Apagar {ano}</Btn>}
+      <Btn onClick={onFechar}>Cancelar</Btn>
+      <Btn primary disabled={!nMeses || !temEnt} onClick={() => { onSalvar(ano, dados); onFechar(); }}>Salvar {ano}</Btn></div>
+  </Janela>;
+}
+
 // ── Comparar anos: ai.go e fotografia, um ano por linha ──
 function GraficoAnos({ series, fmt }) {
   const [dica, setDica] = useState(null);
@@ -4397,9 +4456,9 @@ function GraficoAnos({ series, fmt }) {
     </div>
   </div>;
 }
-function ComparaAnos({ rows, clientes, ano }) {
+function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const raiz = useRef(null);
-  const [qual, setQual] = useState("aigo");   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
+  const [qual, setQual] = useState("din"), [colar, setColar] = useState(false), [par, setPar] = useState(null);   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
   const hoje = new Date(), anoHoje = hoje.getFullYear(), mesAtual = mesKey(anoHoje, hoje.getMonth());
   // ai.go
   const mapa = mapaNomes(clientes), primeiro = {}; let inicioDados = "";
@@ -4436,6 +4495,53 @@ function ComparaAnos({ rows, clientes, ano }) {
     return { ano:a, atual: a === anoHoje, n, valor, ticket: n ? valor / n : 0, melhor: melhor == null ? "—" : MESES[melhor], tipo: tipo ? tipo[0] : "—",
       serie: porMes.map(d => d.futuro && !d.n ? null : d.n) };
   });
+  // ── dinheiro: anos colados da planilha (_hist) + anos lançados no site ──
+  const histA = clientes._hist?.anos || {};
+  const ehFoto = r => r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao));
+  const anosSite = new Set(rows.filter(r => r.secao === "receita" && r.valor > 0).map(r => +r.mes.slice(0, 4)));
+  const anosD = [...new Set([...Object.keys(histA).map(Number), ...anosSite])].filter(a => a <= anoHoje).sort();
+  const linD = anosD.map(a => {
+    const h = histA[a], planilha = !!h;
+    const ms = MESES.map((_, m) => { const k = mesKey(a, m);
+      if (planilha) { const o = h[m] || {}, ent = entDoMes(o); return ent == null ? null : { ent, mkt: o.mkt ?? (o.foto != null ? ent - o.foto : null), foto: o.foto ?? (o.mkt != null ? ent - o.mkt : null), sai: o.sai ?? null, inv: o.inv ?? null }; }
+      if (k > mesAtual) return null;
+      const rs = rows.filter(r => r.mes === k), rec = rs.filter(r => r.secao === "receita");
+      if (!rec.length && !rs.length) return null;
+      const ent = rec.reduce((t, r) => t + (r.valor || 0), 0), foto = rec.filter(ehFoto).reduce((t, r) => t + (r.valor || 0), 0);
+      const gastos = rs.filter(r => (r.secao === "fixo" || r.secao === "variavel" || r.secao === "extra") && r.valor > 0);
+      return { ent, foto, mkt: ent - foto, sai: gastos.length ? gastos.reduce((t, r) => t + r.valor, 0) : null, inv: null }; });
+    const soma = c => { const v = ms.filter(x => x && x[c] != null); return v.length ? v.reduce((t, x) => t + x[c], 0) : null; };
+    const ent = soma("ent") || 0, sai = soma("sai"), cheios = ms.filter(Boolean);
+    const melhor = cheios.length ? ms.reduce((b, x, m) => x && (b == null || x.ent > ms[b].ent) ? m : b, null) : null;
+    return { ano:a, atual: a === anoHoje, planilha, ms, ent, mkt: soma("mkt"), foto: soma("foto"), sai, inv: soma("inv"), sobrou: sai == null ? null : ent - sai, nMeses: cheios.length, melhor };
+  });
+  const dLin = a => linD.find(l => l.ano === a);
+  // compara só os meses que os dois anos têm (o ano atual ainda não acabou)
+  const compara = (cur, prev, c = "ent") => { if (!cur || !prev) return null; let a = 0, b = 0, n = 0;
+    cur.ms.forEach((x, m) => { const y = prev.ms[m]; if (x && y && x[c] != null && y[c] != null) { a += x[c]; b += y[c]; n++; } });
+    return b ? { pct: (a - b) / b * 100, a, b, n } : null; };
+  const pctTag = (pc, forte) => pc == null ? <span style={{ color:P.suave }}>—</span> : <b style={{ color: pc >= 0 ? P.verde : P.vermelho, fontSize: forte ? 14 : undefined }}>{pc >= 0 ? "+" : "−"}{Math.abs(Math.round(pc))}%</b>;
+  const pares = linD.filter(l => dLin(l.ano - 1)).map(l => l.ano);
+  const parAno = pares.includes(par) ? par : pares[pares.length - 1];
+  const cur = parAno ? dLin(parAno) : null, prev = parAno ? dLin(parAno - 1) : null;
+  const porMesCresc = cur ? MESES.map((nome, m) => { const x = cur.ms[m], y = prev.ms[m]; return { nome, m, a: x?.ent ?? null, b: y?.ent ?? null,
+    pct: x && y && y.ent ? (x.ent - y.ent) / y.ent * 100 : null }; }) : [];
+  const comPct = porMesCresc.filter(d => d.pct != null);
+  const subiram = [...comPct].filter(d => d.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 3), cairam = [...comPct].filter(d => d.pct < 0).sort((a, b) => a.pct - b.pct).slice(0, 3);
+  const topSet = new Set(subiram.map(d => d.m)), caiSet = new Set(cairam.map(d => d.m));
+  const mxCresc = Math.max(1, ...comPct.map(d => Math.abs(d.pct)));
+  const fraseD = [];
+  if (cur && prev) { const g = compara(cur, prev), gm = compara(cur, prev, "mkt"), gf = compara(cur, prev, "foto");
+    if (g) fraseD.push(<>📈 Em {cur.ano} a empresa {g.pct >= 0 ? "cresceu" : "caiu"} <b>{pctTag(g.pct)}</b>: entrou {brl(g.a)} contra {brl(g.b)} em {prev.ano}{g.n < 12 ? ` (comparando os mesmos ${g.n} meses)` : ""}.</>);
+    if (gm || gf) fraseD.push(<>{gm ? <>💜 Marketing: {pctTag(gm.pct)}. </> : ""}{gf ? <>📸 Fotografia: {pctTag(gf.pct)}.</> : ""}</>);
+    if (subiram.length) fraseD.push(<>🚀 Meses que mais cresceram: {subiram.map((d, i) => <Fragment key={d.m}>{i ? ", " : ""}<b>{d.nome.toLowerCase()}</b> ({pctTag(d.pct)})</Fragment>)}.</>);
+    if (cairam.length) fraseD.push(<>📉 Meses que ficaram abaixo de {prev.ano}: {cairam.map((d, i) => <Fragment key={d.m}>{i ? ", " : ""}<b>{d.nome.toLowerCase()}</b> ({pctTag(d.pct)})</Fragment>)}.</>);
+    if (cur.mkt != null && prev.mkt != null && cur.ent && prev.ent) { const a = Math.round(prev.mkt / prev.ent * 100), b = Math.round(cur.mkt / cur.ent * 100);
+      if (a !== b) fraseD.push(<>⚖️ O marketing era <b>{a}%</b> do que entrou em {prev.ano} e foi para <b>{b}%</b> em {cur.ano}{b > 50 && a <= 50 ? ": passou a fotografia" : b <= 50 && a > 50 ? ": a fotografia passou o marketing" : ""}.</>); }
+    if (cur.sobrou != null && cur.ent) fraseD.push(<>💰 Sobrou <b>{brl(cur.sobrou)}</b> em {cur.ano} ({Math.round(cur.sobrou / cur.ent * 100)}% do que entrou){prev.sobrou != null ? <>, contra {brl(prev.sobrou)} em {prev.ano}</> : ""}.</>);
+    if (cur.melhor != null) fraseD.push(<>🏆 Melhor mês de {cur.ano}: <b>{MESES[cur.melhor].toLowerCase()}</b> ({brl(cur.ms[cur.melhor].ent)}).</>);
+  }
+  const serieD = linD.slice(-3).map(l => ({ ano:l.ano, v:l.ms.map(x => x ? x.ent : null) }));
   const cresc = (lin, i, campo) => { if (!i) return <span style={{ color:P.suave }}>—</span>; const a = lin[i - 1][campo], b = lin[i][campo];
     if (!a) return <span style={{ color:P.suave }}>—</span>; const pc = Math.round((b - a) / a * 100);
     return <b style={{ color: pc >= 0 ? P.verde : P.vermelho }}>{pc >= 0 ? "+" : "−"}{Math.abs(pc)}%</b>; };
@@ -4457,7 +4563,35 @@ function ComparaAnos({ rows, clientes, ano }) {
   return (
     <div ref={raiz} style={caixaBloco}>
       <Cabeca titulo="📈 Comparar anos" sub={`${anosA[0] === anoHoje && !anosF.length ? anoHoje : `${Math.min(anosA[0], anosF[0] || anoHoje)} a ${anoHoje}`}`}>
+        <HeadBtn onClick={() => setColar(true)}>📥 Números de anos antigos</HeadBtn>
         <HeadBtn onClick={() => exportarPDF(raiz.current, `Comparar anos ${anoHoje}`)}>📄 Exportar PDF</HeadBtn></Cabeca>
+      {colar && <ColarAnos hist={histA} onFechar={() => setColar(false)} onSalvar={(a, dados) => {
+        const anos = { ...histA }; if (dados) anos[a] = dados; else delete anos[a];
+        onSalvarCliente && onSalvarCliente("_hist", { ...(clientes._hist || {}), anos }); setMsg && setMsg(dados ? `📥 Números de ${a} salvos.` : `🗑 Números de ${a} apagados.`); }}/>}
+      {fraseD.length > 0 && <ul style={{ margin:"14px 16px 0", padding:"10px 14px 10px 28px", background:"#EFF8F1", borderRadius:12, fontSize:12.5, lineHeight:1.75 }}>
+        {fraseD.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+      {bloco("💰 Dinheiro ano a ano", <>quanto entrou e saiu da empresa · {linD.some(l => l.planilha) ? `${linD.filter(l => l.planilha).map(l => l.ano).join(" e ")} da sua planilha, o resto do site` : "tudo do site"}</>, !linD.length
+        ? <div style={{ fontSize:12.5, color:P.suave, padding:"8px 0 12px" }}>Sem números ainda. Use 📥 Números de anos antigos para colar a planilha.</div>
+        : <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
+          <th style={{ ...th, textAlign:"left" }}>Ano</th><th style={th}>Entrou</th><th style={th}>Marketing</th><th style={th}>Fotografia</th><th style={th}>Saiu</th><th style={th}>Sobrou</th><th style={th}>Investiu</th><th style={th}>Cresceu</th></tr></thead>
+          <tbody>{linD.map((l, i) => { const g = i && linD[i - 1].ano === l.ano - 1 ? compara(l, linD[i - 1]) : null, v = x => x == null ? <span style={{ color:P.suave }}>—</span> : brl(x);
+            return <tr key={l.ano} style={{ background: l.atual ? "#FBFAFE" : undefined }}>
+            <td style={{ ...td, textAlign:"left" }}><b>{l.ano}</b> <small style={{ color:P.suave, fontWeight:600 }}>{l.planilha ? "planilha" : l.atual ? "até hoje · site" : "site"}{l.nMeses < 12 && !l.atual ? ` · ${l.nMeses} meses` : ""}</small></td>
+            <td style={{ ...td, fontWeight:800 }}>{brl(l.ent)}</td><td style={td}>{v(l.mkt)}</td><td style={td}>{v(l.foto)}</td>
+            <td style={{ ...td, color: l.sai != null ? P.vermelho : undefined }}>{v(l.sai)}</td><td style={{ ...td, color: l.sobrou != null ? (l.sobrou >= 0 ? P.verde : P.vermelho) : undefined, fontWeight:800 }}>{v(l.sobrou)}</td>
+            <td style={td}>{v(l.inv)}</td><td style={td}>{g ? pctTag(g.pct) : <span style={{ color:P.suave }}>—</span>}</td></tr>; })}</tbody></table>
+          <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>Cresceu = quanto entrou a mais que no ano anterior, comparando os mesmos meses. No site, Marketing = tudo que entrou menos a fotografia.</div></div>)}
+      {cur && bloco("🚀 Quanto cresceu mês a mês", `cada mês de ${cur.ano} comparado com o mesmo mês de ${prev.ano}`, <>
+        {pares.length > 1 && <div className="fin-noprint" style={{ display:"flex", gap:6, marginBottom:8, flexWrap:"wrap" }}>{pares.map(a => <button key={a} onClick={() => setPar(a)} style={{ border:`1.5px solid ${parAno === a ? P.roxo : P.linha}`,
+          background: parAno === a ? P.roxo : P.papel, color: parAno === a ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>{a} × {a - 1}</button>)}</div>}
+        <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}><thead><tr>
+          <th style={{ ...th, textAlign:"left" }}>Mês</th><th style={th}>{prev.ano}</th><th style={th}>{cur.ano}</th><th style={th}>Diferença</th><th style={{ ...th, textAlign:"left", width:"34%" }}>Cresceu</th></tr></thead>
+          <tbody>{porMesCresc.map(d => <tr key={d.m} style={{ background: topSet.has(d.m) ? "#EFF8F1" : caiSet.has(d.m) ? "#FDF1F1" : undefined }}>
+            <td style={{ ...td, textAlign:"left", fontWeight:700 }}>{d.nome}{topSet.has(d.m) && " 🚀"}</td>
+            <td style={{ ...td, color:P.suave }}>{d.b == null ? "—" : brl(d.b)}</td><td style={td}>{d.a == null ? "—" : brl(d.a)}</td>
+            <td style={{ ...td, color: d.a != null && d.b != null ? (d.a >= d.b ? P.verde : P.vermelho) : P.suave }}>{d.a != null && d.b != null ? `${d.a >= d.b ? "+" : "−"}${brl(Math.abs(d.a - d.b))}` : "—"}</td>
+            <td style={{ ...td, textAlign:"left" }}>{d.pct == null ? <span style={{ color:P.suave }}>—</span> : <span style={{ display:"inline-flex", alignItems:"center", gap:8, width:"100%" }}>
+              <span style={{ display:"inline-block", height:10, borderRadius:4, background: d.pct >= 0 ? P.verde : P.vermelho, opacity:.8, width:`${Math.max(2, Math.abs(d.pct) / mxCresc * 70)}%` }}/>{pctTag(d.pct)}</span>}</td></tr>)}</tbody></table></div></>)}
       {frases.length > 0 && <ul style={{ margin:"14px 16px 0", padding:"10px 14px 10px 28px", background:"#F7F4FD", borderRadius:12, fontSize:12.5, lineHeight:1.7 }}>
         {frases.map((f, i) => <li key={i}>{f}</li>)}</ul>}
       {bloco("💜 ai.go: ano a ano", "como a agência cresceu (pela aba Clientes: início e saída de cada um)", !cls.length
@@ -4477,9 +4611,9 @@ function ComparaAnos({ rows, clientes, ano }) {
           {linF.length === 1 && <div style={{ fontSize:11, color:P.suave, marginTop:6 }}>Só tem {linF[0].ano} lançado. Quando tiver outro ano, aparece a comparação.</div>}</div>)}
       {bloco("📊 Mês a mês", "cada linha é um ano; passe o mouse para ver os números", <>
         <div className="fin-noprint" style={{ display:"flex", gap:6, marginBottom:8 }}>
-          {[["aigo", "💜 ai.go: valor por mês"], ["foto", "📸 Ensaios por mês"]].map(([k, t]) => <button key={k} onClick={() => setQual(k)} style={{ border:`1.5px solid ${qual === k ? P.roxo : P.linha}`,
+          {[["din", "💰 Quanto entrou"], ["aigo", "💜 ai.go: valor por mês"], ["foto", "📸 Ensaios por mês"]].map(([k, t]) => <button key={k} onClick={() => setQual(k)} style={{ border:`1.5px solid ${qual === k ? P.roxo : P.linha}`,
             background: qual === k ? P.roxo : P.papel, color: qual === k ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>{t}</button>)}</div>
-        {qual === "aigo" ? (cls.length ? <GraficoAnos series={serieA} fmt={fmtA}/> : null) : (linF.length ? <GraficoAnos series={serieF} fmt={v => String(Math.round(v))}/> : <div style={{ fontSize:12.5, color:P.suave }}>Sem ensaios lançados.</div>)}
+        {qual === "din" ? (linD.length ? <GraficoAnos series={serieD} fmt={fmtA}/> : <div style={{ fontSize:12.5, color:P.suave }}>Sem números.</div>) : qual === "aigo" ? (cls.length ? <GraficoAnos series={serieA} fmt={fmtA}/> : null) : (linF.length ? <GraficoAnos series={serieF} fmt={v => String(Math.round(v))}/> : <div style={{ fontSize:12.5, color:P.suave }}>Sem ensaios lançados.</div>)}
         <div style={{ height:12 }}/></>)}
       {rodapePDF("Comparar anos")}
     </div>
@@ -4530,7 +4664,7 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
     </div>
     {bal === "aigo" && <BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/>}
     {bal === "foto" && <BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/>}
-    {bal === "anos" && <ComparaAnos rows={rows} clientes={clientes} ano={ano}/>}
+    {bal === "anos" && <ComparaAnos rows={rows} clientes={clientes} ano={ano} onSalvarCliente={onCliente} setMsg={setMsg}/>}
   </div>;
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg} onSalvarAgora={onSalvarAgora}/></div>;
