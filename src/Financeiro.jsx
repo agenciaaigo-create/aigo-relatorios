@@ -2264,8 +2264,6 @@ const botaoCab = on => ({ background: on ? P.roxo2 : "transparent", color: on ? 
 // Divisão do rendimento nos cards do topo: caixinhas × ações e FIIs
 // 💰 Caixinhas · 📈 Bolsa · Tudo: cartões de arrastar para o lado (abre sempre nas Caixinhas)
 function CarrosselInv({ linhas, v, vs, merc, hoje, patrimonio, patrimonioLiq, semLiq, rendMes, rendDia, rotK }) {
-  const ref = useRef(null);
-  const [i, setI] = useState(0);
   const grupo = f => { const l = linhas.filter(f); return { tem: l.length > 0, n: l.length, atual: l.reduce((t, x) => t + x.atual, 0), liq: l.reduce((t, x) => t + x.liq, 0),
     mes: l.reduce((t, x) => t + x.mes, 0), dia: l.reduce((t, x) => t + x.dia, 0), total: l.reduce((t, x) => t + x.total, 0) }; };
   const rf = grupo(l => l.it.tipo === "cdi"), rv = grupo(l => l.it.tipo === "acao");
@@ -2302,6 +2300,11 @@ function CarrosselInv({ linhas, v, vs, merc, hoje, patrimonio, patrimonioLiq, se
         caixinhas <b style={{ color:cor(rf.mes) }}>{vs(rf.mes)}</b> · bolsa <b style={{ color:cor(rv.mes) }}>{vs(rv.mes)}</b> no mês</div>}
     </> },
   ].filter(Boolean);
+  return <Carrossel slides={slides}/>;
+}
+function Carrossel({ slides }) {
+  const ref = useRef(null);
+  const [i, setI] = useState(0);
   const ir = n => { const el = ref.current, alvo = el?.children[n]; if (alvo) el.scrollTo({ left: alvo.offsetLeft - el.children[0].offsetLeft, behavior:"smooth" }); };
   const aoRolar = () => { const el = ref.current; if (!el) return;
     const pos = [...el.children].map(c => Math.abs(c.offsetLeft - el.children[0].offsetLeft - el.scrollLeft));
@@ -2935,6 +2938,39 @@ function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje,
   const rotK = { fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" };
   const th = { background:P.lilas, padding:"6px 10px", fontSize:11, textAlign:"right", whiteSpace:"nowrap" };
   const td = { padding:"7px 10px", borderBottom:`1px solid ${P.linha}`, textAlign:"right", whiteSpace:"nowrap", fontSize:12.5 };
+  // 3 cartões de passar para o lado: renda fixa · bolsa · tudo (cada um com o seu fim de mês, rendimento e aportes)
+  const nomeMes = MESES[+mm.slice(5) - 1].toLowerCase();
+  const grupoMes = f => { const ls = linhas.filter(l => f(l.it)), ids = new Set(ls.map(l => l.it.id)), doMes = ms.filter(m => m.data.startsWith(mm) && !m.transf && ids.has(m.inv));
+    return { tem: ls.length > 0, n: ls.length, total: ls.reduce((t, l) => t + (l.v1 || 0), 0), rend: ls.reduce((t, l) => t + (l.rend || 0), 0),
+      ant: itens.filter(f).reduce((t, it) => t + rendeu(it, ms, fimDoMes(mesAnt(mesAnt(mm))), ini, merc), 0),
+      colocou: doMes.filter(m => m.tipo !== "resgate").reduce((t, m) => t + (m.valor || 0), 0), tirou: doMes.filter(m => m.tipo === "resgate").reduce((t, m) => t + (m.valor || 0), 0) }; };
+  const gRF = grupoMes(it => it.tipo !== "acao"), gRV = grupoMes(it => it.tipo === "acao");
+  // aporte planejado na bolsa sem quantidade de cotas: soma o valor no patrimônio previsto (na cotação de hoje)
+  const planoRV = futuro || atual ? planos.filter(pl => pl.data >= hoje && pl.data <= fim && !pl.transf && !pl.qtd && itens.some(it => it.id === pl.inv && it.tipo === "acao"))
+    .reduce((t, pl) => t + (pl.tipo === "resgate" ? -1 : 1) * (pl.valor || 0), 0) : 0;
+  gRV.total += planoRV;
+  const rendRV = futuro ? null : gRV.rend;            // a bolsa não dá para prever: no futuro não entra no "vai render"
+  const corR = x => x >= 0 ? P.verde : P.vermelho;
+  const slideMes = (rot, g, rendTxt, extra) => <>
+    <div style={rotK}>{rot}</div>
+    <div style={{ fontSize:26, fontWeight:900, marginTop:4 }}>{v(g.total)}</div>
+    <div style={{ fontSize:11.5, color:P.suave }}>no fim de {nomeMes}{futuro || atual ? " (previsão)" : ""}</div>
+    <div style={{ display:"flex", gap:18, marginTop:10 }}>
+      <div style={{ flex:1 }}><div style={{ fontSize:11.5, color:P.suave }}>{futuro ? "Vai render" : atual ? "Rendimento do mês" : "Rendeu"}</div>
+        <div style={{ fontSize:19, fontWeight:900, color: rendTxt == null ? P.suave : corR(rendTxt) }}>{rendTxt == null ? "—" : vs(rendTxt)}</div></div>
+      <div style={{ flex:1 }}><div style={{ fontSize:11.5, color:P.suave }}>{futuro ? "Vai investir" : "Investiu"}</div>
+        <div style={{ fontSize:19, fontWeight:900, color:"#1F5FBF" }}>{g.colocou ? v(g.colocou) : "—"}</div></div>
+    </div>
+    <div style={{ fontSize:11.5, color:P.suave, marginTop:8 }}>{extra}</div></>;
+  const slidesMes = [
+    gRF.tem && { k:"rf", nome:"💰 Renda fixa", fundo:"linear-gradient(135deg,#E3F5E9,#F3FBF5)", borda:"#BFE3CB",
+      corpo: slideMes("💰 Renda fixa · caixinhas e CDBs", gRF, gRF.rend, <>{gRF.ant ? `${gRF.rend >= gRF.ant ? "▲" : "▼"} ${oculto ? TRACOS : brl(Math.abs(gRF.rend - gRF.ant))} vs mês anterior` : `${gRF.n} investimento${gRF.n > 1 ? "s" : ""}`}{gRF.tirou ? ` · tirou ${oculto ? TRACOS : brl(gRF.tirou)}` : ""}</>) },
+    gRV.tem && { k:"rv", nome:"📈 Bolsa", fundo:"linear-gradient(135deg,#EEE9FB,#F8F6FD)", borda:"#D6CCF2",
+      corpo: slideMes("📈 Bolsa · ações e FIIs", gRV, rendRV, futuro ? "na cotação de hoje · a bolsa sobe e desce, então não entra na previsão" : gRV.tirou ? `vendeu ${oculto ? TRACOS : brl(gRV.tirou)}` : "sobe e desce todo dia") },
+    { k:"tudo", nome:"Tudo", fundo:P.papel, borda:P.linha,
+      corpo: slideMes("Tudo junto · patrimônio investido", { total: total + planoRV, colocou }, futuro ? gRF.rend : rend,
+        gRF.tem && gRV.tem ? (futuro ? "o rendimento previsto é só da renda fixa" : <>renda fixa <b style={{ color:corR(gRF.rend) }}>{vs(gRF.rend)}</b> · bolsa <b style={{ color:corR(gRV.rend) }}>{vs(gRV.rend)}</b></>) : (transferiu ? <span style={{ color:"#5B2BA6" }}>↔ mudou de lugar {v(transferiu)} (não conta)</span> : "")) },
+  ].filter(Boolean);
   if (!linhas.length) return <div style={{ ...caixaBloco, padding:"30px 16px", textAlign:"center", fontSize:13, color:P.suave }}>
     Nenhum investimento em {nome.toLowerCase()} ainda.</div>;
   return (
@@ -2948,20 +2984,10 @@ function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje,
         </div>
       </div>
       <div className="fin-kpis">
-        <div style={caixaK}><div style={rotK}>{futuro ? "Vai render (previsão)" : atual ? "Rendimento do mês" : "Rendeu"}</div>
-          <div style={{ fontSize:22, fontWeight:900, marginTop:3, color: rend >= 0 ? P.verde : P.vermelho }}>{vs(rend)}</div>
-          <div style={{ fontSize:11, color:P.suave }}>{ant ? `${rend >= ant ? "▲" : "▼"} ${oculto ? TRACOS : brl(Math.abs(rend - ant))} vs mês anterior` : "\u00a0"}</div></div>
-        <div style={caixaK}><div style={rotK}>{futuro ? "Você planeja investir" : "Você investiu no mês"}</div>
-          {/* número grande = soma dos aportes (dinheiro novo); resgates aparecem embaixo, à parte */}
-          <div style={{ fontSize:22, fontWeight:900, marginTop:3, color:"#1F5FBF" }}>{colocou ? v(colocou) : "—"}</div>
-          <div style={{ fontSize:11, color:P.suave }}>{!colocou ? "nada ainda" : "soma dos aportes (dinheiro novo)"}
-            {transferiu ? <span style={{ color:"#5B2BA6" }}> · ↔ mudou de lugar {v(transferiu)} (não conta)</span> : ""}</div></div>
-        <div style={caixaK}><div style={rotK}>Patrimônio no fim do mês</div>
-          <div style={{ fontSize:22, fontWeight:900, marginTop:3 }}>{v(total)}</div>
-          <div style={{ fontSize:11, color:P.suave }}>{futuro || atual ? "previsão" : "fechamento"}</div></div>
+        <Carrossel slides={slidesMes}/>
         <div style={caixaK}><div style={rotK}>🎯 Meta</div>
-          {meta ? <><div style={{ fontSize:22, fontWeight:900, marginTop:3, color:P.roxo }}>{Math.round(total / meta * 100)}%</div>
-            <div style={{ fontSize:11, color:P.suave }}>{total >= meta ? "meta batida! 🎉" : `faltam ${v(meta - total)}`}</div></>
+          {meta ? <><div style={{ fontSize:22, fontWeight:900, marginTop:3, color:P.roxo }}>{Math.round((total + planoRV) / meta * 100)}%</div>
+            <div style={{ fontSize:11, color:P.suave }}>{(total + planoRV) >= meta ? "meta batida! 🎉" : `faltam ${v(meta - (total + planoRV))}`}</div></>
           : <div style={{ fontSize:12, color:P.suave, marginTop:6 }}>defina na aba Geral</div>}</div>
       </div>
       {dosPlanos.length > 0 && (
