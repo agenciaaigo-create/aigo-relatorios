@@ -264,7 +264,11 @@ const ICONES = {
   relogio:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   repete:'<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
   check:'<path d="M20 6 9 17l-5-5"/>', grafico:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', copiar:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
-  mais:'<path d="M12 5v14M5 12h14"/>', nuvem:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/>', upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  mais:'<path d="M12 5v14M5 12h14"/>', menu:'<path d="M4 7h16M4 12h16M4 17h16"/>', fechar:'<path d="M6 6l12 12M18 6L6 18"/>',
+  disco:'<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  pessoas:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 11.5a3 3 0 1 0 0-6M21 20c0-2.6-1.6-4.8-4-5.6"/>',
+  pino:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  calendario:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 13.5l.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>', nuvem:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/>', upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
 };
 function Ic({ n, s = 16, w = 1.8, style }) {
   return <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
@@ -3392,10 +3396,11 @@ async function decifrar(o, senha) {
 const diasSemBackup = () => { try { const t = +localStorage.getItem(ULT_BACKUP); return t ? Math.floor((Date.now() - t) / 864e5) : null; } catch { return null; } };
 const toque = () => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } };
 
+// backup anual: lembra só em dezembro (e até 15/jan), se ainda não fez nas últimas semanas
+const backupDevido = () => { const d = diasSemBackup(), hj = new Date(), mes = hj.getMonth(); return (mes === 11 || (mes === 0 && hj.getDate() <= 15)) && !(d !== null && d < 45); };
 function LembreteBackup({ onFazer }) {
-  // backup anual: lembra só em dezembro (e até 15/jan), se ainda não fez nas últimas semanas
-  const d = diasSemBackup(), hj = new Date(), mes = hj.getMonth();
-  if (!(mes === 11 || (mes === 0 && hj.getDate() <= 15)) || (d !== null && d < 45)) return null;
+  const hj = new Date(), mes = hj.getMonth();
+  if (!backupDevido()) return null;
   const anoB = mes === 11 ? hj.getFullYear() : hj.getFullYear() - 1;
   return (
     <div style={{ background:"#FFF7E0", border:"1px solid #F2DC9B", color:"#7A5A00", borderRadius:12, padding:"9px 14px", fontSize:12.5, marginBottom:12,
@@ -4716,7 +4721,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
 }
 
 const ABAS_BALANCO = [["aigo", "💜 ai.go"], ["foto", "📸 Fotografia"], ["anos", "📈 Comparar anos"]];
-const ABAS_GERAL = [["resumo", "📊 Resumo do ano"], ["clientes", "👥 Clientes"], ["maringa", "🚗 Maringá"], ["datas", "🎉 Datas temáticas"]];
+const ABAS_GERAL = [["resumo", "Resumo", "grafico"], ["clientes", "Clientes", "pessoas"], ["maringa", "Maringá", "pino"], ["datas", "Datas", "calendario"]];
 function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
@@ -4746,10 +4751,11 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
   const td = { fontSize:12, padding:"7px 10px", textAlign:"right", borderBottom:`1px solid ${P.linha}`, whiteSpace:"nowrap" };
 
   const abas = (
-    <div style={{ display:"flex", gap:6, flexWrap:"wrap", background:"#EEE8FB", borderRadius:12, padding:4, width:"fit-content", maxWidth:"100%" }}>
-      {ABAS_GERAL.map(([k, t]) => (
-        <button key={k} onClick={() => setSub(k)} aria-pressed={sub === k} style={{ border:"none", borderRadius:9, padding:"7px 14px", fontFamily:FONT, fontSize:12.5, fontWeight:800,
-          cursor:"pointer", background: sub === k ? P.roxo : "transparent", color: sub === k ? "#fff" : P.roxo, whiteSpace:"nowrap" }}>{t}</button>))}
+    <div style={{ display:"flex", gap:4, flexWrap:"wrap", background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:4, width:"fit-content", maxWidth:"100%" }}>
+      {ABAS_GERAL.map(([k, t, ic]) => (
+        <button key={k} onClick={() => setSub(k)} aria-pressed={sub === k} style={{ border:"none", borderRadius:10, padding:"8px 16px", fontFamily:FONT, fontSize:13, fontWeight: sub === k ? 800 : 600,
+          cursor:"pointer", background: sub === k ? P.lilasClaro : "transparent", color: sub === k ? P.roxo : P.suave, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:7 }}>
+          <Ic n={ic} s={16}/>{t}</button>))}
     </div>
   );
   if (modo === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
@@ -4975,6 +4981,7 @@ function FinanceiroApp({ senha, sair }) {
   const [painelCores, setPainelCores] = useState(false);
   // 🔍 busca: botão de lupa ou ⌘/Ctrl + F
   const [busca, setBusca] = useState(false);
+  const [gaveta, setGaveta] = useState(false);   // ☰ do topo: mostra/esconde os botões
   useEffect(() => {
     const tecla = e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); setBusca(true); } };
     window.addEventListener("keydown", tecla);
@@ -5532,9 +5539,7 @@ function FinanceiroApp({ senha, sair }) {
             <span style={{ fontSize:13, color:P.suave, fontWeight:600 }}>{investir ? (aba === "geral" || aba === "giro" ? new Date().toLocaleDateString("pt-BR", { day:"2-digit", month:"long" }) : "Investimentos") : pessoal ? "Pessoal" : "Empresa"}</span>
           </div>
           <div style={{ marginLeft:"auto" }}/>
-          {!investir && <button onClick={() => fileRef.current?.click()} disabled={reading} style={{ display:"inline-flex", alignItems:"center", gap:7, border:"none", background:P.roxo2, color:"#fff",
-            borderRadius:10, padding:"8px 14px", fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>
-            <Ic n="camera" s={15}/><span className="fin-nome">{reading ? "Lendo…" : "Enviar prints ou PDF"}</span></button>}
+          {!investir && reading && <span style={{ fontSize:12, fontWeight:800, color:P.roxo2 }}>Lendo…</span>}
           {(() => {
             const hora = d => d ? " às " + d.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }) : "";
             const st = !salvo.ok ? ["#FFF0F0", "#C62828", "⚠ Não foi salvo", "O navegador não deixou salvar. Não use janela anônima."]
@@ -5547,11 +5552,23 @@ function FinanceiroApp({ senha, sair }) {
               <span title={`${st[2]} — ${st[3]}`} className="fin-sync-ponto" style={{ width:10, height:10, borderRadius:"50%", background:st[1], flex:"0 0 auto" }}/>
             </>;
           })()}
-          <button className="fin-ib" onClick={() => setBusca(true)} aria-label="Buscar lançamentos" title="Buscar (⌘ F)"><IconeLupa/></button>
-          <button className="fin-ib" onClick={() => setOcultar(o => !o)} aria-pressed={ocultar} aria-label={ocultar ? "Mostrar os valores" : "Ocultar os valores"}
-            title={ocultar ? "Mostrar os valores" : "Ocultar os valores"}><IconeOlho fechado={ocultar}/></button>
-          <button className="fin-ib" onClick={() => setEscuro(e => !e)} aria-pressed={escuro} title={escuro ? "Modo claro" : "Modo escuro"}><Ic n={escuro ? "sol" : "lua"} s={17}/></button>
-          <button className="fin-ib" onClick={sair} title="Sair (pede a senha de novo)"><Ic n="sair" s={17}/></button>
+          {(() => { const avisoBk = backupDevido(); return <>
+          <button className="fin-ib" onClick={() => setGaveta(g => !g)} aria-expanded={gaveta} aria-label={gaveta ? "Esconder os botões" : "Mostrar os botões"} title={gaveta ? "Esconder" : "Mais opções"}
+            style={{ position:"relative", ...(gaveta ? { background:P.roxo, color:"#fff", borderColor:P.roxo } : {}) }}><Ic n={gaveta ? "fechar" : "menu"} s={18}/>
+            {avisoBk && !gaveta && <i title="Hora do backup anual" style={{ position:"absolute", top:5, right:5, width:8, height:8, borderRadius:"50%", background:P.laranja, border:`1.5px solid ${P.papel}` }}/>}</button>
+          {gaveta && <div className="fin-gaveta" style={{ flexBasis:"100%", display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", background:P.lilasClaro, borderRadius:14, padding:"8px 10px" }}>
+            {!investir && <button onClick={() => fileRef.current?.click()} disabled={reading} style={{ display:"inline-flex", alignItems:"center", gap:7, border:"none", background:P.roxo2, color:"#fff",
+              borderRadius:10, padding:"9px 14px", fontFamily:FONT, fontSize:12.5, fontWeight:800, cursor:"pointer", whiteSpace:"nowrap" }}>
+              <Ic n="camera" s={15}/>{reading ? "Lendo…" : "Enviar prints ou PDF"}</button>}
+            <button className="fin-ib" onClick={() => setBusca(true)} aria-label="Buscar lançamentos" title="Buscar (⌘ F)"><IconeLupa/></button>
+            <button className="fin-ib" onClick={() => setOcultar(o => !o)} aria-pressed={ocultar} aria-label={ocultar ? "Mostrar os valores" : "Ocultar os valores"}
+              title={ocultar ? "Mostrar os valores" : "Ocultar os valores"}><IconeOlho fechado={ocultar}/></button>
+            <button className="fin-ib" onClick={() => setEscuro(e => !e)} aria-pressed={escuro} title={escuro ? "Modo claro" : "Modo escuro"}><Ic n={escuro ? "sol" : "lua"} s={17}/></button>
+            <button className="fin-ib" onClick={() => setBackupJan({ modo:"fazer" })} title="Fazer backup" style={{ position:"relative" }}><Ic n="disco" s={17}/>
+              {avisoBk && <i style={{ position:"absolute", top:5, right:5, width:8, height:8, borderRadius:"50%", background:P.laranja }}/>}</button>
+            <button className="fin-ib" onClick={sair} title="Sair (pede a senha de novo)"><Ic n="sair" s={17}/></button>
+            {avisoBk && <span style={{ fontSize:11.5, color:"#8A5A00", fontWeight:700 }}>💾 Hora do backup anual: guarde uma cópia no Google Drive</span>}
+          </div>}</>; })()}
         </div>
         {/* abas dos meses (iPad e celular) */}
         <div className="fin-tabs fin-so-estreito" style={{ display:"flex", overflowX:"auto", padding:"0 8px", maxWidth:"100%", borderTop:`1px solid ${P.linha}` }}>
@@ -5571,7 +5588,7 @@ function FinanceiroApp({ senha, sair }) {
           </div>
           {msg && <div style={{ background:"#EEF8F0", border:"1px solid #CDEBD3", color:P.verde, borderRadius:12, padding:"10px 14px", fontSize:12.5, marginBottom:12,
             display:"flex", gap:10 }}><span style={{ flex:1 }}>{msg}</span><button onClick={() => setMsg("")} style={{ border:"none", background:"none", cursor:"pointer", color:P.suave }}>✕</button></div>}
-          <LembreteBackup onFazer={() => setBackupJan({ modo:"fazer" })}/>
+          
           <Investimentos invest={invest} setMsg={setMsg} ano={ano} aba={aba} onAba={setAba}
             onSalvar={(id, x) => setInvest(cs => ({ ...cs, [id]: { ...x, upd:Date.now() } }))}
             onApagar={id => { const x = invest[id];
@@ -5598,7 +5615,7 @@ function FinanceiroApp({ senha, sair }) {
             <div style={{ fontSize:12.5, color:P.suave, marginTop:4 }}>{pessoal ? "vai para o Pessoal" : "vai para a Empresa"} · {titulo}</div></div>
         </div>}
 
-        <LembreteBackup onFazer={() => setBackupJan({ modo:"fazer" })}/>
+        
         {msg && (
           <div style={{ fontSize:12, padding:"10px 14px", borderRadius:10, marginBottom:14, wordBreak:"break-word",
             background: msg.startsWith("⚠️") ? "#FFF0F0" : msg.startsWith("🔎") ? P.lilasClaro : "#EEF8F0", color: msg.startsWith("⚠️") ? P.vermelho : msg.startsWith("🔎") ? P.roxo : P.verde,
