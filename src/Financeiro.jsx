@@ -4503,12 +4503,12 @@ function GraficoAnos({ series, fmt }) {
   </div>;
 }
 
-function GraficoBarrasAno({ barras, meta }) {
+function GraficoBarrasAno({ barras, meta, laranja }) {
   const todas = meta ? [...barras, meta] : barras, n = todas.length;
   const W = 560, H = 270, base = H - 30, topo = 46, mx = Math.max(1, ...todas.map(b => b.v)) * 1.02;
   const passo = (W - 40) / n, bw = Math.min(84, passo * .6), x = i => 20 + i * passo + (passo - bw) / 2, h = v => v / mx * (base - topo);
   const mil = v => v >= 1e6 ? `R$ ${(v / 1e6).toFixed(1).replace(".", ",")} mi` : `R$ ${Math.round(v / 1000)} mil`;
-  const cores = ["#D9CEF3", "#B9A6E6", "#9A80DE", P.lilas, P.roxo2, P.roxo];
+  const cores = laranja ? ["#FBE3CF", "#F6C9A4", "#F0AE77", "#E8873C", "#D86E22", "#C45A10"] : ["#D9CEF3", "#B9A6E6", "#9A80DE", P.lilas, P.roxo2, P.roxo];
   return <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", fontFamily:FONT }}>
     <line x1={10} x2={W - 10} y1={base} y2={base} stroke={P.linha}/>
     {todas.map((b, i) => { const ehMeta = meta && i === n - 1, y = base - h(b.v), cor = cores[Math.max(0, cores.length - barras.length + i)] || P.roxo;
@@ -4525,7 +4525,7 @@ function GraficoBarrasAno({ barras, meta }) {
 }
 function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const raiz = useRef(null);
-  const [qual, setQual] = useState("din"), [colar, setColar] = useState(false), [par, setPar] = useState(null);   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
+  const [qual, setQual] = useState("din"), [colar, setColar] = useState(false), [par, setPar] = useState(null), [grafAno, setGrafAno] = useState("ent");   // gráfico: "aigo" (valor por mês) ou "foto" (ensaios)
   const hoje = new Date(), anoHoje = hoje.getFullYear(), mesAtual = mesKey(anoHoje, hoje.getMonth());
   // ai.go
   const mapa = mapaNomes(clientes), primeiro = {}; let inicioDados = "";
@@ -4621,7 +4621,8 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const mktMeta = metaAno * shareMkt, fotoMeta = metaAno - mktMeta, mktBase = baseMeta * shareMkt, fotoBase = baseMeta - mktBase;
   const cliFaltam = ticketAigo ? Math.max(0, Math.ceil((mktMeta - mktBase) / 12 / ticketAigo)) : 0;
   const ensaiosMeta = ticketFoto ? Math.round(fotoMeta / ticketFoto) : 0;
-  const barrasAno = linD.slice(-4).map(l => { const pv = dLin(l.ano - 1), g = pv ? compara(l, pv) : null; return { ano:l.ano, v:l.ent, pct: g ? g.pct : null, parcial: l.atual && l.nMeses < 12 }; });
+  // gráfico por ano: Geral (ent), Agência (mkt) ou Fotografia (foto)
+  const barrasAno = linD.filter(l => l[grafAno] != null).slice(-4).map(l => { const pv = dLin(l.ano - 1), g = pv ? compara(l, pv, grafAno) : null; return { ano:l.ano, v:l[grafAno], pct: g ? g.pct : null, parcial: l.atual && l.nMeses < 12 }; });
   const mudarCresc = v => { onSalvarCliente && onSalvarCliente("_meta", { ...(clientes._meta || {}), cresc:v }); setMsg && setMsg(`🎯 Meta: crescer ${v}% em ${anoMeta}.`); };
   const mil = v => `R$ ${Math.round(v / 1000).toLocaleString("pt-BR")} mil`;
   const cardM = (l, v, sub, bg = "#FFF4E8", cor = "#A0560F") => <div style={{ flex:"1 1 150px", background:bg, borderRadius:12, padding:"10px 12px", minWidth:0 }}>
@@ -4656,8 +4657,14 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
       {linHoje && baseMeta > 0 && <div className="fin-2col" style={{ padding:"14px 16px 0" }}>
         <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
           <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>📊 Quanto entrou por ano + meta</div>
-          <div style={{ fontSize:11.5, color:P.suave, marginBottom:4 }}>uma barra por ano, com o % que cresceu · a laranja é a meta de {anoMeta}</div>
-          <GraficoBarrasAno barras={barrasAno} meta={{ ano:anoMeta, v:metaAno, pct:metaCresc }}/>
+          <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>uma barra por ano, com o % que cresceu · a tracejada é a meta de {anoMeta}</div>
+          <div className="fin-noprint" style={{ display:"flex", gap:4, flexWrap:"wrap", background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:4, width:"fit-content", marginBottom:4 }}>
+            {[["ent", "Geral", "grafico"], ["mkt", "Agência", "pessoas"], ["foto", "Fotografia", "camera"]].map(([k, t, ic]) => (
+              <button key={k} onClick={() => setGrafAno(k)} aria-pressed={grafAno === k} style={{ border:"none", borderRadius:10, padding:"7px 14px", fontFamily:FONT, fontSize:12.5, fontWeight: grafAno === k ? 800 : 600,
+                cursor:"pointer", background: grafAno === k ? P.lilasClaro : "transparent", color: grafAno === k ? P.roxo : P.suave, display:"inline-flex", alignItems:"center", gap:6 }}><Ic n={ic} s={15}/>{t}</button>))}
+          </div>
+          <div className="fin-print-so" style={{ fontSize:12, fontWeight:800, color:P.roxo }}>{grafAno === "ent" ? "Geral" : grafAno === "mkt" ? "Agência" : "Fotografia"}</div>
+          <GraficoBarrasAno barras={barrasAno} laranja={grafAno === "foto"} meta={{ ano:anoMeta, v: grafAno === "mkt" ? mktMeta : grafAno === "foto" ? fotoMeta : metaAno, pct:metaCresc }}/>
           {barrasAno.some(b => b.parcial) && <div style={{ fontSize:10.5, color:P.suave }}>* {anoHoje} até hoje ({linHoje.nMeses} {linHoje.nMeses > 1 ? "meses" : "mês"}); o % compara os mesmos meses.</div>}
         </div>
         <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
