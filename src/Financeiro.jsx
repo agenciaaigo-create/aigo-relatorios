@@ -3484,7 +3484,7 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 
 // ── Clientes (aba Geral da Empresa): quem paga e quanto, como na sua planilha ──
 // clientes da cidade de Barbosa (o resto é de Maringá)
-const BARBOSA = ["aline", "americana", "pengenharia", "copperpharma", "cooperpharma", "cooperfarma", "copperfarma", "petshop"];
+const BARBOSA = ["aline", "americana", "pengenharia", "copperpharma", "cooperpharma", "cooperfarma", "copperfarma", "coperfarma", "coperpharma", "petshop"];
 const deBarbosa = c => { const n = semAcento(c.nome || "").toLowerCase().replace(/[^a-z0-9]/g, ""); return BARBOSA.some(k => n.includes(k)); };
 function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg, onSalvarAgora }) {
   const [salvando, setSalvando] = useState(false), [salvoTxt, setSalvoTxt] = useState("");
@@ -4757,6 +4757,9 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
     return { nome, m, receitas, fixo, variavel, extra, gastos, saldo: receitas - gastos,
       social: sum(r => r.secao === "receita" && r.servico === "Social Media"),
       foto: sum(r => r.secao === "receita" && r.servico === "Fotografia"), pLonga, pCurta,
+      // clientes de marketing (tudo que não é fotografia) separados por cidade
+      barbosa: sum(r => r.secao === "receita" && r.servico !== "Fotografia" && deBarbosa({ nome:r.descricao })),
+      maringa: sum(r => r.secao === "receita" && r.servico !== "Fotografia" && !deBarbosa({ nome:r.descricao })),
       vazio: !rs.length };
   });
   const tot = k => data.reduce((s, d) => s + d[k], 0);
@@ -4800,6 +4803,23 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
           sub={tot("receitas") ? `Margem ${(tot("saldo") / tot("receitas") * 100).toFixed(0)}%` : ""}/>
         <Kpi label="20% empresa" value={brl(tot("receitas") * .2)} color={P.laranja} sub="Soma da coluna 20% das receitas"/>
       </div>
+
+      {tot("barbosa") + tot("maringa") > 0 && (() => {
+        const tt = tot("barbosa") + tot("maringa"), mMax = Math.max(1, ...data.flatMap(d => [d.barbosa, d.maringa]));
+        const nMeses = data.filter(d => d.barbosa + d.maringa > 0).length || 1;
+        return <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))", gap:12 }}>
+          {[["Barbosa", "barbosa", P.laranja], ["Maringá", "maringa", P.roxo2]].map(([cid, k, cor]) => (
+            <div key={k} style={{ background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, padding:"12px 16px" }}>
+              <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, fontWeight:800, letterSpacing:".06em", color:cor, textTransform:"uppercase" }}><Ic n="pino" s={14}/>Clientes de {cid} · {ano}</div>
+              <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginTop:4 }}>
+                <b style={{ fontSize:20 }}>{brl(tot(k))}</b>
+                <span style={{ fontSize:12, color:P.suave }}>no ano · {Math.round(tot(k) / tt * 100)}% do marketing · média {brl(tot(k) / nMeses)} por mês</span></div>
+              <div style={{ display:"flex", alignItems:"flex-end", gap:3, height:46, marginTop:10 }}>
+                {data.map(d => <div key={d.m} title={`${d.nome}: ${brl(d[k])}`} onClick={() => onPick(d.m)} style={{ flex:1, cursor:"pointer", height:`${d[k] / mMax * 100}%`, minHeight: d[k] ? 2 : 0, background:cor, opacity:.85, borderRadius:"3px 3px 0 0" }}/>)}
+              </div>
+              <div style={{ display:"flex", gap:3, marginTop:3 }}>{data.map(d => <span key={d.m} style={{ flex:1, textAlign:"center", fontSize:9, color:P.suave }}>{d.nome[0]}</span>)}</div>
+            </div>))}
+        </div>; })()}
 
       <ParaOndeFoi rows={rows.filter(r => r.secao !== "receita" && r.mes.startsWith(`${ano}-`))} titulo={`${ano}`}/>
 
