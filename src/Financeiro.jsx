@@ -3483,6 +3483,9 @@ function JanelaBackup({ modo, dados, arquivo, onRestaurar, onFechar }) {
 }
 
 // ── Clientes (aba Geral da Empresa): quem paga e quanto, como na sua planilha ──
+// clientes da cidade de Barbosa (o resto é de Maringá)
+const BARBOSA = ["aline", "americana", "pengenharia", "copperpharma", "cooperpharma", "cooperfarma", "copperfarma", "petshop"];
+const deBarbosa = c => { const n = semAcento(c.nome || "").toLowerCase().replace(/[^a-z0-9]/g, ""); return BARBOSA.some(k => n.includes(k)); };
 function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg, onSalvarAgora }) {
   const [salvando, setSalvando] = useState(false), [salvoTxt, setSalvoTxt] = useState("");
   async function salvarTudo() {
@@ -3672,6 +3675,18 @@ function CartoesClientes({ lista, porValor, total, meta, corDe, onMeta, onEditar
           </>}
         </div>
       </div>
+      {lista.length > 0 && total > 0 && (() => {
+        const grupos = [["Barbosa", lista.filter(deBarbosa), "#E07020"], ["Maringá", lista.filter(c => !deBarbosa(c)), P.roxo2]];
+        return <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))", gap:10, marginBottom:12 }}>
+          {grupos.map(([cid, l, cor]) => { const tot = l.reduce((t, c) => t + (c.valor || 0), 0);
+            return <div key={cid} style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:"10px 14px", background:P.papel }}>
+              <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, fontWeight:800, letterSpacing:".06em", color:cor, textTransform:"uppercase" }}><Ic n="pino" s={14}/>Clientes de {cid}</div>
+              <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginTop:4 }}>
+                <b style={{ fontSize:19, color:P.tinta }}>{v(tot)}</b><span style={{ fontSize:12, color:P.suave }}>por mês · {l.length} {l.length === 1 ? "cliente" : "clientes"} · {Math.round(tot / total * 100)}%</span></div>
+              <div style={{ height:7, background:P.lilasClaro, borderRadius:999, marginTop:7, overflow:"hidden" }}><div style={{ width:`${tot / total * 100}%`, height:"100%", background:cor, borderRadius:999 }}/></div>
+              <div style={{ fontSize:10.5, color:P.suave, marginTop:6, lineHeight:1.4 }}>{l.map(c => c.nome).filter(Boolean).join(" · ") || "—"}</div>
+            </div>; })}
+        </div>; })()}
       {lista.length > 0 && <div style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", background:"#F3FBF5", border:"1px solid #CDEBD3",
         borderRadius:12, padding:"10px 14px", marginBottom:12 }}>
         <div style={{ fontSize:12.5 }}><b style={{ color:P.verde }}>✓ {pagos.length} de {lista.length}</b> pagaram em {nomeMes}
