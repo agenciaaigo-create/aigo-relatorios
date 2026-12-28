@@ -400,6 +400,7 @@ function normalize(r) {
     auto: !!r.auto,              // parcela criada automaticamente (some quando você mexe nela)
     ...(r.repetido ? { repetido: r.repetido } : {}),
     ...(/^\d{4}-\d{2}-\d{2}$/.test(r.compra || "") ? { compra: r.compra } : {}),
+    ...(r.conferido ? { conferido: 1 } : {}),   // conferido com a agenda (datas temáticas)
     ...(r.repOk ? { repOk: 1 } : {}),   // você conferiu: não é repetido (some do aviso de possíveis repetidos)   // data real da compra no cartão (a linha fica no mês da fatura)   // só na conferência: já estava salvo
   };
 }
@@ -4395,12 +4396,18 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
         <b style={{ fontSize:12, letterSpacing:".07em", textTransform:"uppercase", color: receita ? P.verde : P.vermelho }}>
           {receita ? `💰 O que entrou com ${nome}` : `🛍️ Compras de ${nome}`}</b>
         <span style={{ fontSize:11, color:P.suave }}>{l.length} {l.length === 1 ? "item" : "itens"}</span>
+        {l.length > 0 && (() => { const n = l.filter(r => r.conferido).length;
+          return <span style={{ display:"inline-flex", alignItems:"center", gap:8, fontSize:11.5, fontWeight:700, color: n === l.length ? P.verde : P.suave }}>
+            <span style={{ background:P.papel, borderRadius:999, padding:"3px 10px" }}>✓ {n} de {l.length} conferidos</span>
+            {n > 0 && <button onClick={() => window.confirm(`Desmarcar os ${n} conferidos?`) && l.filter(r => r.conferido).forEach(r => onEdit(r.id, { conferido:false }))}
+              style={{ border:"none", background:"none", color:P.roxo2, cursor:"pointer", fontFamily:FONT, fontSize:11, fontWeight:700, padding:0 }}>desmarcar todos</button>}</span>; })()}
         <button onClick={adicionar} style={{ marginLeft:"auto", border:"none", background:cor, color:"#fff", borderRadius:8, padding:"5px 12px",
           fontFamily:FONT, fontSize:11.5, fontWeight:800, cursor:"pointer" }}>＋ Adicionar {receita ? "entrada" : "compra"}</button>
       </div>
       {l.length > 0 && <div style={{ overflowX:"auto" }}>
         <table style={{ borderCollapse:"collapse", width:"100%", minWidth:760, fontFamily:FONT }}>
           <thead><tr>
+            <th style={{ ...th, width:38, textAlign:"center" }} title="Marque quando conferir com a agenda">✓</th>
             <th style={{ ...th, width:74 }}>Mês</th><th style={{ ...th, width:44, textAlign:"center" }}>Dia</th><th style={th}>Descrição</th>
             <th style={{ ...th, width:110, textAlign:"right" }}>Valor</th><th style={{ ...th, width:120 }}>Forma</th><th style={{ ...th, width:110 }}>Status</th>
             <th style={{ ...th, width:170 }}>{receita ? "Serviço" : "Categoria"}</th><th style={{ ...th, width:26, borderRight:"none" }}/>
@@ -4408,7 +4415,10 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
           <tbody>
             {ordem.map(r => { const set = patch => onEdit(r.id, patch);
               return (
-                <tr key={r.id} className="fin-row">
+                <tr key={r.id} className="fin-row" style={{ background: r.conferido ? "#EFF8F1" : undefined }}>
+                  <td style={{ ...td, textAlign:"center", background: r.conferido ? "#EFF8F1" : undefined }}>
+                    <input type="checkbox" checked={!!r.conferido} onChange={e => set({ conferido:e.target.checked })} title={r.conferido ? "Conferido com a agenda" : "Marcar como conferido"}
+                      aria-label={`Conferido: ${r.descricao || "lançamento"}`} style={{ width:17, height:17, accentColor:"#1E9E4A", cursor:"pointer", verticalAlign:"middle" }}/></td>
                   <td style={td}><select className="fin-cell" value={r.mes.slice(5)} onChange={e => set({ mes:`${r.mes.slice(0, 4)}-${e.target.value}` })} style={{ ...cellBase, cursor:"pointer" }}>
                     {MESES.map((m, i) => <option key={m} value={pad(i + 1)}>{m.slice(0, 3)}</option>)}</select></td>
                   <td style={td}><TextCell value={r.dia} align="center" placeholder="—" onChange={v => set({ dia:v.replace(/\D/g, "").slice(0, 2) })}/></td>
