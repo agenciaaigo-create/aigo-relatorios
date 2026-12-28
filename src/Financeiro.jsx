@@ -1713,6 +1713,7 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
     .sort((a, b) => b.data.localeCompare(a.data) || (b.upd || 0) - (a.upd || 0));
   const [form, setForm] = useState(null);      // { modo:"por"|"tirar"|"editar"|"cdbs", ... }
   const [ajuda, setAjuda] = useState(false);
+  const [verResumo, setVerResumo] = useState(false), [verSairam, setVerSairam] = useState(false);
   const campo = { boxSizing:"border-box", border:`1px solid ${P.lilas}`, borderRadius:9, padding:"8px 10px", fontFamily:FONT, fontSize:14, color:P.tinta, background:P.papel };
   const lab = { fontSize:12, fontWeight:700, color:P.suave };
   const rot = { fontSize:10, fontWeight:800, letterSpacing:".06em", color:"#4F7A5B", textTransform:"uppercase" };
@@ -1726,6 +1727,10 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
   const rendeuEntre = (de, ate, lista = contas) => lista.reduce((t, c) => { const b = c.valEm(ate) - c.valEm(de); return { b: t.b + b, l: t.l + b * c.prop }; }, { b:0, l:0 });
   const fimAnt = fimDoMes(mesAnt(mesAtual)), fimAnoAnt = `${+anoAtual - 1}-12-31`;
   const mesR = rendeuEntre(fimAnt, hoje), anoR = rendeuEntre(fimAnoAnt, hoje);
+  // rodada de agora: quanto já rendeu o dinheiro que está parado, e quanto deve render até o fim do mês (dias úteis)
+  const rodadaR = abertas.reduce((t, c) => ({ b: t.b + c.bruto, l: t.l + c.liq }), { b:0, l:0 });
+  const uteisAteFim = (() => { let n = 0; const fim = fimDoMes(mesAtual); for (let d = somaDias(hoje, 1); d <= fim; d = somaDias(d, 1)) { const w = new Date(d + "T12:00:00").getDay(); if (w && w < 6) n++; } return n; })();
+  const fechadas = contas.filter(c => !c.aberta), rendFechadas = fechadas.filter(c => c.r.saiu.slice(0, 7) === mesAtual).reduce((t, c) => t + c.liq, 0);
   const proxM = m => m.slice(5) === "12" ? `${+m.slice(0, 4) + 1}-01` : `${m.slice(0, 4)}-${pad(+m.slice(5) + 1)}`;
   const mesesCom = [...new Set(contas.flatMap(c => { const out = []; for (let m = c.r.data.slice(0, 7); m <= c.fim.slice(0, 7); m = proxM(m)) out.push(m); return out; }))].sort().reverse().slice(0, 12);
   const porMes = mesesCom.map(m => ({ m, ...rendeuEntre(fimDoMes(mesAnt(m)), m === mesAtual ? hoje : fimDoMes(m)) }));
@@ -1830,14 +1835,15 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px" }}>
         <div style={{ display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
           <div style={{ fontSize:30 }}>💰</div>
+          <div style={{ flexBasis:"100%", order:-1, fontSize:15, fontWeight:900, color:P.verde, marginBottom:-6 }} className="fin-giro-tit">Rendendo agora</div>
           <div><div style={rot}>Parado agora</div><div style={{ fontSize:18, fontWeight:900, color:P.tinta }}>{v(parado())}</div>
             <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>{desde ? `desde ${dataBR(desde).slice(0, 5)} · há ${diasEntre(desde, hoje)} dia${diasEntre(desde, hoje) !== 1 ? "s" : ""}` : "nada no CDB agora"}</div></div>
           <div><div style={rot}>Rendendo por dia</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{porDia ? `≈ ${v(porDia)}` : "—"}</div>
             <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>bruto, em dia útil</div></div>
-          <div><div style={rot}>Rendeu em {MESES[+mesAtual.slice(5) - 1].toLowerCase()}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(mesR.l)}</div>
-            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(mesR.b)}</div></div>
-          <div><div style={rot}>Rendeu em {anoAtual}</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{vs(anoR.l)}</div>
-            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no seu bolso · bruto {v(anoR.b)}</div></div>
+          <div><div style={rot}>Rendeu nesta rodada</div><div style={{ fontSize:22, fontWeight:900, color:P.verde }}>{abertas.length ? vs(rodadaR.l) : "—"}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>{abertas.length ? `no seu bolso · bruto ${v(rodadaR.b)}` : "coloque para começar"}</div></div>
+          {porDia > 0 && uteisAteFim > 0 && <div><div style={rot}>Até o fim do mês</div><div style={{ fontSize:22, fontWeight:900, color:P.verde, opacity:.8 }}>≈ {vs(porDia * uteisAteFim)}</div>
+            <div style={{ fontSize:11, color:P.suave, fontWeight:600 }}>se deixar até {dataBR(fimDoMes(mesAtual)).slice(0, 5)} · bruto</div></div>}
           <div style={{ marginLeft:"auto", display:"flex", gap:8, flexWrap:"wrap" }}>
             <Btn primary onClick={() => setForm({ modo:"por", data:hoje, valorTxt:"", inv: ultimoCdb })}>+ Coloquei</Btn>
             <Btn onClick={() => { const inv = cdbs.find(c => abertoNo(c.id) > 0)?.id || cdbs[0].id; setForm({ modo:"tirar", data:hoje, inv, valorTxt: num(abertoNo(inv)) }); }} disabled={!abertas.length}>− Tirei</Btn>
@@ -1845,14 +1851,25 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
             <Btn onClick={() => setForm(f => f?.modo === "cdbs" ? null : { modo:"cdbs" })} style={{ padding:"9px 12px" }}>⚙ Bancos</Btn>
           </div>
         </div>
-        {varios && <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:12 }}>
-          {cdbs.map(c => { const ab = abertas.filter(x => x.cdb === c.id), m = rendeuEntre(fimAnt, hoje, contas.filter(x => x.cdb === c.id));
+        {varios && abertas.length > 0 && <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:12 }}>
+          {cdbs.filter(c => abertoNo(c.id) > 0).map(c => { const ab = abertas.filter(x => x.cdb === c.id), m = rendeuEntre(fimAnt, hoje, contas.filter(x => x.cdb === c.id));
             return <div key={c.id} style={{ display:"flex", alignItems:"center", background:"rgba(255,255,255,.75)", border:"1px solid #CFE8D7", borderRadius:10, padding:"6px 11px", fontSize:12, fontWeight:600, color:P.tinta }}>
               {bolinha(c.id)}<b>{c.instituicao || "CDB"}</b><span style={{ color:P.suave, margin:"0 8px" }}>{String(c.pct || 100).replace(".", ",")}% CDI</span>
-              {v(parado(ab))} parado<span style={{ color:P.verde, fontWeight:800, marginLeft:8 }}>{vs(m.l)} no mês</span></div>; })}
+              {v(parado(ab))} parado</div>; })}
         </div>}
-        {(entrouMes.lista.length > 0 || saiuMes.lista.length > 0) &&
-          <div style={{ marginTop:12, background:"rgba(255,255,255,.8)", border:"1px solid #CFE8D7", borderRadius:12, overflow:"hidden" }}>
+      </div>
+
+      <div style={{ ...caixaBloco }}>
+        <div style={{ display:"flex", alignItems:"center", gap:"10px 30px", flexWrap:"wrap", padding:"12px 18px" }}>
+          <div><div style={{ ...rot, color:P.suave }}>{MESES[+mesAtual.slice(5) - 1]}</div><b style={{ fontSize:16, color:P.roxo }}>Resumo do mês</b></div>
+          <div><div style={{ ...rot, color:P.suave }}>Coloquei</div><b style={{ fontSize:16, color:P.verde }}>{v(entrouMes.total)}</b></div>
+          <div><div style={{ ...rot, color:P.suave }}>Tirei</div><b style={{ fontSize:16, color:P.vermelho }}>{v(saiuMes.total)}</b></div>
+          <div><div style={{ ...rot, color:P.suave }}>Rendeu no mês</div><b style={{ fontSize:16, color:P.verde }}>{vs(mesR.l)}</b> <span style={{ fontSize:11, color:P.suave, fontWeight:600 }}>no bolso · bruto {v(mesR.b)}</span></div>
+          <div><div style={{ ...rot, color:P.suave }}>Rendeu em {anoAtual}</div><b style={{ fontSize:16, color:P.verde }}>{vs(anoR.l)}</b></div>
+          {(entrouMes.lista.length > 0 || saiuMes.lista.length > 0) && <button onClick={() => setVerResumo(x => !x)} style={{ marginLeft:"auto", border:"none", background:"none", cursor:"pointer", color:P.roxo2, fontWeight:800, fontSize:13, fontFamily:FONT }}>{verResumo ? "esconder ‹" : "ver detalhes ›"}</button>}
+        </div>
+        {verResumo && (entrouMes.lista.length > 0 || saiuMes.lista.length > 0) &&
+          <div style={{ borderTop:`1px solid ${P.linha}`, overflow:"hidden" }}>
             {[["↑", "Coloquei", entrouMes, false, "#1E9E4A", P.verde], ["↓", "Tirei", saiuMes, true, P.vermelho, P.vermelho]].map(([ic, txt, m, cv, fundo, cor], i) =>
               <div key={txt} data-mov={txt} style={{ display:"flex", alignItems:"center", gap:"4px 12px", flexWrap:"wrap", padding:"9px 14px", borderTop: i ? "1px solid #E3F0E7" : "none" }}>
                 <span style={{ width:24, height:24, borderRadius:7, background:fundo, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", fontSize:13 }}>{ic}</span>
@@ -1862,7 +1879,6 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
               </div>)}
           </div>}
       </div>
-
       {form && (
         <div style={{ ...caixaBloco, padding:"14px 16px", overflow:"visible" }}>
           <b style={{ fontSize:13.5, color:P.roxo, display:"block", marginBottom:10 }}>
@@ -1907,11 +1923,11 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       <div className="fin-giro-grid" style={{ display:"grid", gridTemplateColumns:"minmax(0,2.2fr) minmax(0,1fr)", gap:14, alignItems:"start" }}>
         <div style={caixaBloco}>
           <div style={{ padding:"11px 14px", display:"flex", gap:10, alignItems:"baseline", borderBottom:`1px solid ${P.linha}` }}>
-            <b style={{ fontSize:14 }}>Rodadas</b><span style={{ fontSize:11.5, color:P.suave }}>quanto cada vez rendeu{!varios ? ` · CDB ${nomeCdb(cdbs[0])} do CDI` : ""}</span></div>
+            <b style={{ fontSize:14 }}>Rendendo agora</b><span style={{ fontSize:11.5, color:P.suave }}>{abertas.length} rodada{abertas.length !== 1 ? "s" : ""} · quanto cada vez rendeu{!varios ? ` · CDB ${nomeCdb(cdbs[0])} do CDI` : ""}</span></div>
           {!rodadas.length ? <div style={{ padding:18, fontSize:12.5, color:P.suave, textAlign:"center" }}>Quando colocar dinheiro no CDB, aperte "+ Coloquei". Quando tirar, "− Tirei".</div> : (
             <div style={{ overflowX:"auto" }}><table style={{ width:"100%", borderCollapse:"collapse", fontFamily:FONT }}>
               <thead><tr>{varios && <th style={th}>Banco</th>}<th style={th}>Valor</th><th style={th}>Entrou</th><th style={th}>Saiu</th><th style={{ ...th, ...r_ }}>Dias</th><th style={{ ...th, ...r_ }}>Rendeu (bruto)</th><th style={{ ...th, ...r_ }}>No seu bolso*</th><th style={th}></th></tr></thead>
-              <tbody>{contas.map(c => { const cd = cdbDe(c.r); return (
+              <tbody>{[...abertas, ...(verSairam ? fechadas : [])].map(c => { const cd = cdbDe(c.r); return (
                 <tr key={c.r.id}>
                   {varios && <td style={td}><span style={{ display:"inline-flex", alignItems:"center" }}>{bolinha(c.cdb)}{cd ? cd.instituicao || "CDB" : c.r.instituicao || "—"}</span></td>}
                   <td style={td}>{v(c.r.valor)}</td><td style={td}>{dataBR(c.r.data).slice(0, 5)}</td>
@@ -1920,7 +1936,10 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
                   <td style={{ ...td, ...r_ }}>
                     <button title="Editar" onClick={() => setForm({ modo:"editar", id:c.r.id, inv:c.cdb, valorTxt:num(c.r.valor), data:c.r.data, saiu:c.r.saiu || "" })} style={{ border:"none", background:"none", cursor:"pointer", color:P.roxo2, fontSize:13 }}>✎</button>
                     <button title="Apagar" onClick={() => { if (window.confirm(`Apagar a rodada de ${brl(c.r.valor)} (${dataBR(c.r.data)})?`)) onApagar(c.r.id); }} style={{ border:"none", background:"none", cursor:"pointer", color:P.vermelho, fontSize:13 }}>✕</button></td>
-                </tr>); })}</tbody></table></div>)}
+                </tr>); })}
+              {!abertas.length && !verSairam && <tr><td colSpan={8} style={{ ...td, color:P.suave, textAlign:"center", fontWeight:600 }}>Nada no CDB agora. Quando colocar, aperte "+ Coloquei".</td></tr>}</tbody></table></div>)}
+          {fechadas.length > 0 && <button onClick={() => setVerSairam(x => !x)} style={{ display:"block", width:"100%", textAlign:"left", border:"none", borderTop:`1px solid ${P.linha}`, background:"none", cursor:"pointer",
+            padding:"10px 14px", color:P.roxo2, fontWeight:800, fontSize:12.5, fontFamily:FONT }}>{verSairam ? "▾ Esconder as que já saíram" : `▸ Já saíram · ${fechadas.length} rodada${fechadas.length !== 1 ? "s" : ""}${rendFechadas ? ` · em ${MESES[+mesAtual.slice(5) - 1].toLowerCase()} renderam ${vs(rendFechadas)}` : ""}`}</button>}
           <div style={{ padding:"9px 14px", fontSize:11, color:P.suave, borderTop:`1px solid ${P.linha}`, lineHeight:1.5 }}>
             * Estimativa pelo CDI oficial. Desconta o imposto de renda{cdbs.some(c => c.tipo !== "isento") ? <> e, nos CDBs que cobram, o IOF. Tirando com menos de 30 dias o IOF leva boa parte do rendimento nos primeiros dias{" "}
             <button onClick={() => setAjuda(a => !a)} style={{ border:"none", background:"none", color:P.roxo2, fontWeight:700, cursor:"pointer", fontSize:11, padding:0, fontFamily:FONT }}>{ajuda ? "esconder tabela" : "ver tabela"}</button></> : ""}.
