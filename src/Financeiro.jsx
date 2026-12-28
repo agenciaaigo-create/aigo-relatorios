@@ -4758,7 +4758,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   );
 }
 
-const ABAS_BALANCO = [["aigo", "💜 ai.go"], ["foto", "📸 Fotografia"], ["anos", "📈 Comparar anos"]];
+const ABAS_BALANCO = [["aigo", "ai.go", "pessoas"], ["foto", "Fotografia", "camera"], ["anos", "Comparar anos", "grafico"]];
 const ABAS_GERAL = [["resumo", "Resumo", "grafico"], ["clientes", "Clientes", "pessoas"], ["maringa", "Maringá", "pino"], ["datas", "Datas", "calendario"]];
 function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
@@ -4800,9 +4800,10 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
     </div>
   );
   if (modo === "balanco") return <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-    <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-      {ABAS_BALANCO.map(([k, t]) => <button key={k} onClick={() => setBal(k)} aria-pressed={bal === k} style={{ border:`1.5px solid ${bal === k ? P.roxo : P.linha}`, borderRadius:12,
-        padding:"9px 18px", fontFamily:FONT, fontSize:13.5, fontWeight:800, cursor:"pointer", background: bal === k ? P.roxo : P.papel, color: bal === k ? "#fff" : P.roxo }}>{t}</button>)}
+    <div style={{ display:"flex", gap:4, flexWrap:"wrap", background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:4, width:"fit-content", maxWidth:"100%" }}>
+      {ABAS_BALANCO.map(([k, t, ic]) => <button key={k} onClick={() => setBal(k)} aria-pressed={bal === k} style={{ border:"none", borderRadius:10, padding:"8px 16px", fontFamily:FONT, fontSize:13,
+        fontWeight: bal === k ? 800 : 600, cursor:"pointer", background: bal === k ? P.lilasClaro : "transparent", color: bal === k ? P.roxo : P.suave, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:7 }}>
+        <Ic n={ic} s={16}/>{t}</button>)}
     </div>
     {bal === "aigo" && <BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/>}
     {bal === "foto" && <BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/>}
@@ -5631,8 +5632,8 @@ function FinanceiroApp({ senha, sair }) {
         {/* abas dos meses (iPad e celular) */}
         <div className="fin-tabs fin-so-estreito" style={{ display:"flex", gap:4, overflowX:"auto", padding:"2px 14px 10px", maxWidth:"100%" }}>
           <button onClick={() => setAba("geral")} style={tab(aba === "geral")}>Geral</button>
-          {investir && <button onClick={() => setAba("giro")} style={tab(aba === "giro")}>💰 Giro</button>}
-          {!investir && !pessoal && <button onClick={() => setAba("balanco")} style={tab(aba === "balanco")}>📊 Balanço</button>}
+          {investir && <button onClick={() => setAba("giro")} style={tab(aba === "giro")}>Giro</button>}
+          {!investir && !pessoal && <button onClick={() => setAba("balanco")} style={tab(aba === "balanco")}>Balanço</button>}
           {MESES.map((m, i) => <button key={m} onClick={() => setAba(i)} style={tab(aba === i)}>{m.slice(0, 3)}
             {!investir && pontoMes[i] && <i style={{ display:"inline-block", width:6, height:6, borderRadius:"50%", marginLeft:5, verticalAlign:"middle", background: pontoMes[i] === "atraso" ? P.vermelho : P.verde }}/>}</button>)}
         </div>
