@@ -245,8 +245,8 @@ const lerJSON = (k, def) => { try { const v = JSON.parse(localStorage.getItem(k)
 // Paleta (mesma da planilha)
 const P = {
   roxo: "#3B1C7E", roxo2: "#4C27A0", lilas: "#C9BCF0", lilasClaro: "#EEE9FB",
-  bg: "#F6F4FB", papel: "#FFFFFF", linha: "#E4E0EE", tinta: "#1F1633", suave: "#6E6685",
-  verde: "#1E7B34", vermelho: "#C62828", laranja: "#E07020", zebra:"#FBFAFD", thBg:"#FAF9FC", acento:"#4C27A0",
+  bg: "#F4F3F7", papel: "#FFFFFF", linha: "#ECE9F2", tinta: "#1F1633", suave: "#6E6685",
+  verde: "#1E7B34", vermelho: "#C62828", laranja: "#E07020", zebra:"#FBFAFD", thBg:"#F7F5FB", acento:"#4C27A0",
 };
 const FONT = "'Montserrat',sans-serif";
 // Ícones de traço fino (mesmo estilo em todo o site)
@@ -275,8 +275,8 @@ function Ic({ n, s = 16, w = 1.8, style }) {
     style={{ flex:"0 0 auto", ...style }} dangerouslySetInnerHTML={{ __html: ICONES[n] }}/>;
 }
 // Tema: as cores ficam em P (e nos estilos prontos abaixo); trocar o tema muda os valores e a tela redesenha
-const TEMA_CLARO = { roxo:"#3B1C7E", roxo2:"#4C27A0", lilas:"#C9BCF0", lilasClaro:"#EEE9FB", bg:"#F6F4FB", papel:"#FFFFFF", linha:"#E4E0EE", tinta:"#1F1633", suave:"#6E6685",
-  verde:"#1E7B34", vermelho:"#C62828", laranja:"#E07020", zebra:"#FBFAFD", thBg:"#FAF9FC", acento:"#4C27A0" };
+const TEMA_CLARO = { roxo:"#3B1C7E", roxo2:"#4C27A0", lilas:"#C9BCF0", lilasClaro:"#EEE9FB", bg:"#F4F3F7", papel:"#FFFFFF", linha:"#ECE9F2", tinta:"#1F1633", suave:"#6E6685",
+  verde:"#1E7B34", vermelho:"#C62828", laranja:"#E07020", zebra:"#FBFAFD", thBg:"#F7F5FB", acento:"#4C27A0" };
 const TEMA_ESCURO = { roxo:"#B49BFF", roxo2:"#9C7CF5", lilas:"#4A3F6B", lilasClaro:"#2A2340", bg:"#13111A", papel:"#1C1926", linha:"#2E2A3B", tinta:"#EEEAF7", suave:"#A39CB8",
   verde:"#5BD07A", vermelho:"#FF6B6B", laranja:"#FF9A4D", zebra:"#201C2B", thBg:"#221E2E", acento:"#9C7CF5" };
 let TEMA_ESC = false;
@@ -284,7 +284,7 @@ function aplicarTema(escuro) {
   TEMA_ESC = escuro;
   Object.assign(P, escuro ? TEMA_ESCURO : TEMA_CLARO);
   Object.assign(cellBase, { color:P.tinta });
-  Object.assign(caixaBloco, { background:P.papel, border:`1px solid ${P.linha}` });
+  Object.assign(caixaBloco, { background:P.papel, border: escuro ? `1px solid ${P.linha}` : "1px solid transparent" });
   Object.assign(mini, { border:`1px solid ${P.lilas}`, background:P.papel, color:P.roxo });
   Object.assign(campoSt, { border:`1px solid ${P.lilas}`, color:P.tinta, background:P.papel });
 }
@@ -345,7 +345,7 @@ td,.fin-cell,.fin-num{font-variant-numeric:tabular-nums}
 .fin-si:hover{background:${P.lilasClaro}}
 .fin-si.on{background:${P.lilasClaro};color:${P.roxo2}}
 .fin-si.sm{padding:5px 10px 5px 33px;font-size:12.5px;font-weight:600}
-.fin-ib{width:34px;height:34px;border:1px solid ${P.linha};border-radius:10px;background:${P.papel};color:${P.roxo2};display:inline-grid;place-items:center;cursor:pointer;padding:0;flex:0 0 auto}
+.fin-ib{width:36px;height:36px;border:1px solid ${P.linha};border-radius:12px;background:${P.papel};color:${P.roxo2};display:inline-grid;place-items:center;cursor:pointer;padding:0;flex:0 0 auto}
 select,input{color-scheme:${TEMA_ESC ? "dark" : "light"}}
 body{background:${P.bg}}`;
 
@@ -753,8 +753,7 @@ function Section({ secao, rows, onEdit, onAdd, onRemove, onSortDia, onCopy, extr
 
   // tabela vazia vira uma barrinha
   if (!rows.length) return (
-    <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", background:P.papel, border:`1px dashed ${P.lilas}`, borderRadius:12, padding:"9px 12px" }}>
-      <span style={{ width:4, height:16, borderRadius:2, background: claro ? "#7B4FD6" : P.roxo2 }}/>
+    <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", background:P.papel, border:`1px dashed ${P.linha}`, borderRadius:20, padding:"12px 18px" }}>
       <b style={{ fontSize:13.5 }}>{title}</b><span style={{ fontSize:11.5, color:P.suave }}>nenhum lançamento</span>
       <div style={{ marginLeft:"auto", display:"flex", gap:6, alignItems:"center" }}>{extra}
         <button onClick={onAdd} style={{ display:"inline-flex", alignItems:"center", gap:5, border:"none", background:"none", color:P.roxo2, fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>
@@ -765,8 +764,7 @@ function Section({ secao, rows, onEdit, onAdd, onRemove, onSortDia, onCopy, extr
     <div style={{ background:P.papel, borderRadius:14, overflow:"hidden", boxShadow:"0 1px 2px rgba(40,20,80,.04)",
       border:`1px solid ${P.linha}` }}>
       <div style={{ background:P.papel, color:P.tinta, padding:"10px 12px", display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
-        <span style={{ width:4, height:16, borderRadius:2, background: claro ? "#7B4FD6" : P.roxo2 }}/>
-        <div style={{ fontSize:13.5, fontWeight:800 }}>{title}</div>
+          <div style={{ fontSize:13.5, fontWeight:800 }}>{title}</div>
         <div style={{ fontSize:11.5, color:P.suave }}>{rows.length} {rows.length === 1 ? "linha" : "linhas"}</div>
         {!rec && (() => { const ps = rows.filter(r => parcela(r) && r.valor > 0); if (!ps.length) return null;
           const tot = ps.reduce((t, r) => t + r.valor, 0);
@@ -869,8 +867,8 @@ function Total({ label, value, color, highlight, metade }) {
 function HeadBtn({ children, onClick, disabled, title }) {
   return (
     <button onClick={onClick} disabled={disabled} title={title} style={{
-      background:"transparent", border:`1px solid ${P.linha}`, color:P.roxo2, borderRadius:8,
-      padding:"4px 10px", fontFamily:FONT, fontSize:11, fontWeight:700, cursor:disabled ? "default" : "pointer",
+      background:P.papel, border:`1px solid ${P.linha}`, color:P.roxo2, borderRadius:999,
+      padding:"5px 12px", fontFamily:FONT, fontSize:11, fontWeight:700, cursor:disabled ? "default" : "pointer",
       opacity:disabled ? .45 : 1, whiteSpace:"nowrap" }}>{children}</button>
   );
 }
@@ -879,7 +877,7 @@ function Btn({ children, onClick, primary, disabled, style }) {
   return (
     <button onClick={onClick} disabled={disabled} style={{
       background: primary ? P.roxo : P.papel, color: primary ? "#fff" : P.roxo,
-      border:`1px solid ${primary ? P.roxo : P.lilas}`, borderRadius:10, padding:"9px 15px",
+      border:`1px solid ${primary ? P.roxo : P.linha}`, borderRadius:999, padding:"9px 17px", boxShadow: primary ? "none" : "0 2px 8px rgba(30,20,60,.05)",
       fontFamily:FONT, fontSize:12, fontWeight:700, cursor:disabled ? "default" : "pointer",
       opacity:disabled ? .5 : 1, whiteSpace:"nowrap", ...style }}>{children}</button>
   );
@@ -888,8 +886,8 @@ function Btn({ children, onClick, primary, disabled, style }) {
 function Kpi({ label, value, sub, color }) {
   const oculto = useContext(OcultarCtx);
   return (
-    <div style={{ background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:"13px 16px",
-      borderLeft:`3px solid ${color}`, boxShadow:"0 1px 2px rgba(40,20,80,.04)" }}>
+    <div style={{ background:P.papel, border: TEMA_ESC ? `1px solid ${P.linha}` : "1px solid transparent", borderRadius:20, padding:"16px 18px",
+      boxShadow:"0 4px 16px rgba(30,20,60,.05)" }}>
       <RotuloKpi label={label} cor={color}/>
       <div style={{ fontSize:22, fontWeight:900, color:P.tinta, marginTop:6, letterSpacing:"-.01em" }}>{oculto ? esconderValores(value) : value}</div>
       {sub && <div style={{ fontSize:11, color:P.suave, marginTop:4 }}>{oculto ? esconderValores(sub) : sub}</div>}
@@ -917,15 +915,14 @@ const rodapePDF = txt => <div className="fin-print-so" style={{ fontSize:10.5, c
 function Cabeca({ titulo, sub, children, cor }) {
   const c = cor && !TEMA_ESC ? cor : P.roxo2;
   return (
-    <div style={{ background:P.papel, color:P.tinta, padding:"11px 14px", display:"flex", alignItems:"center", gap:9, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
-      <span style={{ width:4, height:16, borderRadius:2, background:c }}/>
-      <div style={{ fontSize:13.5, fontWeight:800 }}>{semEmoji(titulo)}</div>
+    <div style={{ background:P.papel, color:P.tinta, padding:"14px 18px", display:"flex", alignItems:"center", gap:9, flexWrap:"wrap", borderBottom:`1px solid ${P.linha}` }}>
+      <div style={{ fontSize:14, fontWeight:800 }}>{semEmoji(titulo)}</div>
       {sub && <div style={{ fontSize:11.5, color:P.suave, fontWeight:500 }}>{sub}</div>}
       {children && <div className="fin-noprint" style={{ marginLeft:"auto", display:"flex", gap:6, flexWrap:"wrap" }}>{children}</div>}
     </div>
   );
 }
-const caixaBloco = { background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, overflow:"hidden" };
+const caixaBloco = { background:P.papel, border:"1px solid transparent", borderRadius:20, overflow:"hidden", boxShadow:"0 4px 16px rgba(30,20,60,.05)" };
 
 // Variação em relação ao mês anterior (bomSubir=false para gastos)
 function Variacao({ atual, anterior, bomSubir = true, curto }) {
@@ -962,8 +959,8 @@ function KpiLinha({ label, value, cor, variacao, sub, serie, corLinha, metade })
   const oculto = useContext(OcultarCtx);
   const faixa = cor || corLinha || P.roxo2;
   return (
-    <div style={{ background:P.papel, border:`1px solid ${P.linha}`, borderLeft:`3px solid ${faixa}`, borderRadius:14, padding:"12px 14px",
-      position:"relative", minWidth:0, boxShadow:"0 1px 2px rgba(40,20,80,.04)" }}>
+    <div style={{ background:P.papel, border: TEMA_ESC ? `1px solid ${P.linha}` : "1px solid transparent", borderRadius:20, padding:"16px 18px",
+      position:"relative", minWidth:0, boxShadow:"0 4px 16px rgba(30,20,60,.05)" }}>
       {serie && <div className="fin-oculto" style={{ position:"absolute", right:12, top:10 }}><Linha valores={serie} cor={corLinha} w={80} h={28}/></div>}
       <div style={{ minWidth:0 }}>
         <RotuloKpi label={label} cor={faixa}/>
@@ -1416,7 +1413,7 @@ function KpiParcelas({ parc }) {
   const falta = parc.doMes - parc.pagoMes;
   // mesmo formato e altura dos outros cards: rótulo, valor grande e duas linhas pequenas
   return (
-    <div style={{ background:P.papel, border:`1px solid ${P.linha}`, borderLeft:`3px solid ${P.roxo2}`, borderRadius:14, padding:"12px 14px", minWidth:0, boxShadow:"0 1px 2px rgba(40,20,80,.04)" }}>
+    <div style={{ background:P.papel, border: TEMA_ESC ? `1px solid ${P.linha}` : "1px solid transparent", borderRadius:20, padding:"16px 18px", minWidth:0, boxShadow:"0 4px 16px rgba(30,20,60,.05)" }}>
       <RotuloKpi label="Parcelas do mês" cor={P.roxo2}/>
       <div style={{ fontSize:22, fontWeight:900, color:P.roxo, marginTop:8, whiteSpace:"nowrap", letterSpacing:"-.01em" }}>{parc.lista.length ? f(parc.doMes) : brl(0)}</div>
       {parc.lista.length ? <>
@@ -1819,7 +1816,7 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
       <GiroCfg inicial={{ pctTxt:"100", isento:false }} onSalvar={f => salvarCdb(GIRO_CFG, f)} campo={campo}/>
     </div>);
 
-  const th = { background:P.lilas, padding:"7px 12px", fontSize:11, textAlign:"left", fontWeight:800, whiteSpace:"nowrap" };
+  const th = { background:P.thBg, padding:"7px 12px", fontSize:11, textAlign:"left", fontWeight:800, whiteSpace:"nowrap" };
   const td = { padding:"8px 12px", borderTop:`1px solid ${P.linha}`, fontSize:12.5, fontWeight:600, whiteSpace:"nowrap" };
   const r_ = { textAlign:"right" };
   const verde = x => ({ color: x >= 0 ? P.verde : P.vermelho, fontWeight:800 });
@@ -1832,7 +1829,7 @@ function Giro({ invest, onSalvar, onApagar, setMsg, merc, v, vs, hoje }) {
         <div style={{ background:"#FFF4E0", border:"1px solid #F2C26B", color:"#8A5A00", borderRadius:12, padding:"10px 14px", fontSize:12.5 }}>
           ⚠️ O site do Banco Central (de onde vem o CDI) está fora do ar agora, por isso o rendimento aparece zerado.
           Ele volta sozinho quando o Banco Central voltar (o site tenta de novo a cada 10 minutos).</div>}
-      <div style={{ background:"linear-gradient(135deg,#E9F7EE,#F4FBF6)", border:"1.5px solid #BFE3CB", borderRadius:16, padding:"14px 18px" }}>
+      <div style={{ background:P.papel, borderRadius:20, padding:"18px 20px", boxShadow:"0 4px 16px rgba(30,20,60,.05)" }}>
         <div style={{ display:"flex", alignItems:"center", gap:"14px 26px", flexWrap:"wrap" }}>
           <div style={{ fontSize:30 }}>💰</div>
           <div style={{ flexBasis:"100%", order:-1, fontSize:15, fontWeight:900, color:P.verde, marginBottom:-6 }} className="fin-giro-tit">Rendendo agora</div>
@@ -2248,7 +2245,7 @@ function Investimentos({ invest, onSalvar, onApagar, setMsg, ano, aba, onAba }) 
           <Cabeca titulo="📅 Mês a mês"/>
           <div style={{ overflowX:"auto" }}>
             <table style={{ borderCollapse:"collapse", width:"100%", fontFamily:FONT, fontSize:12 }}>
-              <thead><tr>{["Mês", "Patrimônio", "Aportes", "Rendeu"].map((h, i) => <th key={h} style={{ background:P.lilas, padding:"6px 10px", textAlign: i ? "right" : "left", fontSize:11 }}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Mês", "Patrimônio", "Aportes", "Rendeu"].map((h, i) => <th key={h} style={{ background:P.thBg, padding:"6px 10px", textAlign: i ? "right" : "left", fontSize:11 }}>{h}</th>)}</tr></thead>
               <tbody>{[...serie].reverse().map(s => (
                 <tr key={s.mes}><td style={{ padding:"6px 10px", borderBottom:`1px solid ${P.linha}`, fontWeight:700 }}>{MESES[+s.mes.slice(5) - 1]} {s.mes.slice(0, 4)}{s.mes === mesAtual ? " (até hoje)" : ""}</td>
                   <td style={{ padding:"6px 10px", borderBottom:`1px solid ${P.linha}`, textAlign:"right" }}>{v(s.total)}</td>
@@ -2530,7 +2527,7 @@ function HistoricoAcoes({ itens, movs, merc, v }) {
   const porAcao = acoes.map(it => ({ it, ...opsAcao(it, movs), preco: merc.acoes?.[it.ticker]?.preco ?? null }));
   const mostrar = qual === "todas" ? porAcao : porAcao.filter(d => d.it.id === qual);
   const linhas = mostrar.flatMap(d => d.ops.map(o => ({ ...o, d }))).sort((a, b) => b.data.localeCompare(a.data) || b.upd - a.upd);
-  const th = { background:P.lilas, fontSize:10.5, fontWeight:800, padding:"7px 10px", textAlign:"right", whiteSpace:"nowrap" };
+  const th = { background:P.thBg, fontSize:10.5, fontWeight:800, padding:"7px 10px", textAlign:"right", whiteSpace:"nowrap" };
   const td = { fontSize:12.5, padding:"8px 10px", textAlign:"right", borderBottom:`1px solid ${P.linha}`, whiteSpace:"nowrap" };
   const chip = (k, t) => <button key={k} onClick={() => setQual(k)} aria-pressed={qual === k} style={{ ...botaoCab(qual === k) }}>{t}</button>;
   return (
@@ -2959,7 +2956,7 @@ function MesInvest({ mm, itens, movs, planos, movsProj, merc, meta, v, vs, hoje,
   const nomeInv = id => { const it = itens.find(i => i.id === id); return it ? `${it.nome || it.ticker}${it.instituicao ? " · " + it.instituicao : ""}` : "(removido)"; };
   const caixaK = { background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, padding:"12px 14px" };
   const rotK = { fontSize:9.5, fontWeight:800, letterSpacing:".08em", color:P.suave, textTransform:"uppercase" };
-  const th = { background:P.lilas, padding:"6px 10px", fontSize:11, textAlign:"right", whiteSpace:"nowrap" };
+  const th = { background:P.thBg, padding:"6px 10px", fontSize:11, textAlign:"right", whiteSpace:"nowrap" };
   const td = { padding:"7px 10px", borderBottom:`1px solid ${P.linha}`, textAlign:"right", whiteSpace:"nowrap", fontSize:12.5 };
   // 3 cartões de passar para o lado: renda fixa · bolsa · tudo (cada um com o seu fim de mês, rendimento e aportes)
   const nomeMes = MESES[+mm.slice(5) - 1].toLowerCase();
@@ -3090,7 +3087,7 @@ function EvolucaoInvest({ serie, oculto }) {
 }
 
 function TabelaInvest({ itens, onSalvar, onApagar, onEditar }) {
-  const th = { background:P.lilas, fontSize:10.5, fontWeight:700, padding:"5px 6px", textAlign:"left", whiteSpace:"nowrap" };
+  const th = { background:P.thBg, fontSize:10.5, fontWeight:700, padding:"5px 6px", textAlign:"left", whiteSpace:"nowrap" };
   const td = { borderBottom:`1px solid ${P.linha}`, borderRight:`1px solid ${P.linha}`, padding:0 };
   return (
     <div style={caixaBloco}>
@@ -3541,7 +3538,7 @@ function Clientes({ clientes, rows, ano, onSalvar, onApagar, onMeta, setMsg, onS
     try { await navigator.clipboard.writeText(linhas); setMsg(`📋 ${lista.length} clientes copiados (Cliente, Serviço, Valor, Início do contrato, Info). Cole na célula "Cliente" da primeira linha da sua planilha.`); }
     catch { setMsg("⚠️ Não consegui copiar. Tente de novo."); }
   }
-  const th = { background:P.lilas, fontSize:10.5, fontWeight:700, padding:"5px 6px", textAlign:"left", whiteSpace:"nowrap", borderRight:`1px solid ${P.papel}` };
+  const th = { background:P.thBg, fontSize:10.5, fontWeight:700, padding:"5px 6px", textAlign:"left", whiteSpace:"nowrap", borderRight:`1px solid ${P.papel}` };
   const td = { borderBottom:`1px solid ${P.linha}`, borderRight:`1px solid ${P.linha}`, padding:0 };
   return (
     <div style={caixaBloco}>
@@ -4849,8 +4846,8 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
 
       <ParaOndeFoi rows={rows.filter(r => r.secao !== "receita" && r.mes.startsWith(`${ano}-`))} titulo={`${ano}`}/>
 
-      <div style={{ background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, overflow:"hidden" }}>
-        <div style={{ background:P.roxo, color:"#fff", padding:"9px 14px", fontSize:12, fontWeight:800, letterSpacing:".08em", textTransform:"uppercase" }}>
+      <div style={caixaBloco}>
+        <div style={{ color:P.tinta, padding:"14px 18px", fontSize:14, fontWeight:800, borderBottom:`1px solid ${P.linha}` }}>
           Receitas x Gastos · {ano}
         </div>
         <div style={{ padding:"16px 16px 12px" }}>
@@ -4884,7 +4881,7 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
         </div>
       </div>
 
-      <div style={{ background:P.papel, border:`1px solid ${P.linha}`, borderRadius:12, overflow:"hidden" }}>
+      <div style={caixaBloco}>
         <div style={{ overflowX:"auto" }}>
           <table className="fin-zebra" style={{ borderCollapse:"collapse", width:"100%", minWidth: det ? 860 : 480, fontFamily:FONT, color:P.tinta }}>
             <thead><tr>
@@ -5535,8 +5532,8 @@ function FinanceiroApp({ senha, sair }) {
   </>;
 
   const tab = active => ({
-    padding:"10px 14px", border:"none", borderBottom:`2.5px solid ${active ? P.roxo2 : "transparent"}`,
-    background:"transparent", color: active ? P.roxo2 : P.suave,
+    padding:"7px 14px", border:"none", borderRadius:999, boxShadow: active ? "0 2px 8px rgba(30,20,60,.07)" : "none",
+    background: active ? P.papel : "transparent", color: active ? P.roxo : P.suave,
     fontFamily:FONT, fontSize:13, fontWeight: active ? 800 : 600, cursor:"pointer", whiteSpace:"nowrap",
   });
 
@@ -5578,16 +5575,16 @@ function FinanceiroApp({ senha, sair }) {
 
       <div className="fin-conteudo">
       {/* topo */}
-      <div style={{ background:P.papel, borderBottom:`1px solid ${P.linha}`, position:"sticky", top:0, zIndex:15 }}>
+      <div style={{ background:P.bg, position:"sticky", top:0, zIndex:15 }}>
         <div className="fin-top" style={{ maxWidth:"none" }}>
           <div className="fin-so-estreito" style={{ fontWeight:900, fontSize:18, color:P.roxo }}>ai<span style={{ color:P.laranja }}>.go</span></div>
           <div className="fin-so-estreito fin-nome" style={{ fontWeight:700, fontSize:15 }}>Financeiro</div>
-          <div className="fin-so-estreito" role="tablist" aria-label="Empresa ou pessoal" style={{ display:"inline-flex", background:P.lilasClaro, borderRadius:11, padding:3, gap:2 }}>
+          <div className="fin-so-estreito" role="tablist" aria-label="Empresa ou pessoal" style={{ display:"inline-flex", background:P.papel, borderRadius:999, padding:4, gap:2, boxShadow:"0 2px 8px rgba(30,20,60,.05)" }}>
             {[["empresa", "empresa", "Empresa"], ["pessoal", "casa", "Pessoal"], ["invest", "invest", "Investimentos"]].map(([k, ic, t]) => {
               const on = k === "invest" ? investir : !investir && espaco === k;
               return <button key={k} role="tab" aria-selected={on} onClick={() => { if (k === "invest") { setInvestir(true); setAba(a => a === "balanco" ? "geral" : a); } else { setEspaco(k); setInvestir(false); setAba(a => a === "giro" || (k !== "empresa" && a === "balanco") ? "geral" : a); } setSel(new Set()); }}
-                style={{ border:"none", cursor:"pointer", fontFamily:FONT, fontSize:12.5, padding:"6px 12px", borderRadius:8, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:6,
-                  background: on ? P.papel : "transparent", color: on ? P.roxo2 : P.suave, fontWeight: on ? 800 : 600, boxShadow: on ? "0 1px 3px rgba(0,0,0,.12)" : "none" }}>
+                style={{ border:"none", cursor:"pointer", fontFamily:FONT, fontSize:12.5, padding:"7px 14px", borderRadius:999, whiteSpace:"nowrap", display:"inline-flex", alignItems:"center", gap:6,
+                  background: on ? P.roxo : "transparent", color: on ? "#fff" : P.suave, fontWeight: on ? 800 : 600 }}>
                 <Ic n={ic} s={14}/><span className="fin-nome">{t}</span></button>; })}
           </div>
           <div className="fin-so-estreito" style={{ display:"flex", alignItems:"center", gap:4, marginLeft:4 }}>
@@ -5632,7 +5629,7 @@ function FinanceiroApp({ senha, sair }) {
           </div>}</>; })()}
         </div>
         {/* abas dos meses (iPad e celular) */}
-        <div className="fin-tabs fin-so-estreito" style={{ display:"flex", overflowX:"auto", padding:"0 8px", maxWidth:"100%", borderTop:`1px solid ${P.linha}` }}>
+        <div className="fin-tabs fin-so-estreito" style={{ display:"flex", gap:4, overflowX:"auto", padding:"2px 14px 10px", maxWidth:"100%" }}>
           <button onClick={() => setAba("geral")} style={tab(aba === "geral")}>Geral</button>
           {investir && <button onClick={() => setAba("giro")} style={tab(aba === "giro")}>💰 Giro</button>}
           {!investir && !pessoal && <button onClick={() => setAba("balanco")} style={tab(aba === "balanco")}>📊 Balanço</button>}
@@ -5714,7 +5711,7 @@ function FinanceiroApp({ senha, sair }) {
               <table style={{ borderCollapse:"collapse", width:"100%", minWidth:900, fontFamily:FONT }}>
                 <thead><tr>
                   {["De quem","Seção","Mês","Dia","Descrição","Valor","Forma de pag.","Status","Categoria / Serviço",""].map((h, i) =>
-                    <th key={i} style={{ background:P.lilas, fontSize:11, fontWeight:700, padding:"6px 8px", textAlign:"left", whiteSpace:"nowrap" }}>{h}</th>)}
+                    <th key={i} style={{ background:P.thBg, fontSize:11, fontWeight:700, padding:"6px 8px", textAlign:"left", whiteSpace:"nowrap" }}>{h}</th>)}
                 </tr></thead>
                 <tbody>
                   {[...review].sort((a, b) => !!a.repetido - !!b.repetido).map(r => {
