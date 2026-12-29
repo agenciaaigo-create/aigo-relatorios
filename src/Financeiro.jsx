@@ -4285,7 +4285,10 @@ const temaData = n => TEMA_DATA[semAcento(n)] || [P.roxo, P.roxo2, "#F3EEFD"];
 function DatasTematicas({ rows, ano, onPick, clientes, onSalvarDatas, onEditRow, onAddRow, onRemoveRow }) {
   const salvas = clientes._datas?.info;
   const lista = salvas ? salvas.split("|").filter(Boolean) : DATAS_PADRAO;
-  const conta = (n, a) => { const rs = rows.filter(r => r.mes.startsWith(`${a}-`) && daData(r, n));
+  // Natal: o que cai em janeiro conta para o Natal do ano anterior (é quando chega a fatura)
+  const ehNatal = n => semAcento(n).includes("natal");
+  const doAno = (r, n, a) => ehNatal(n) ? (r.mes.startsWith(`${a}-`) && r.mes.slice(5) !== "01") || r.mes === `${a + 1}-01` : r.mes.startsWith(`${a}-`);
+  const conta = (n, a) => { const rs = rows.filter(r => doAno(r, n, a) && daData(r, n));
     const gastos = rs.filter(r => r.secao !== "receita"), rec = rs.filter(r => r.secao === "receita");
     const g = gastos.reduce((t, r) => t + r.valor, 0), e = rec.reduce((t, r) => t + r.valor, 0);
     return { n, rs, gastos, rec, g, e, res: e - g }; };
@@ -4316,9 +4319,11 @@ function DatasTematicas({ rows, ano, onPick, clientes, onSalvarDatas, onEditRow,
       </div>
 
       {det && (() => { const [c1, c2, c3] = temaData(det.n), mx = Math.max(det.g, det.e, 1), a = det.ant;
-        const por = MESES.map((m, i) => { const rs = det.rs.filter(r => +r.mes.slice(5) === i + 1);
-          return { m, g: rs.filter(r => r.secao !== "receita").reduce((t, r) => t + r.valor, 0), e: rs.filter(r => r.secao === "receita").reduce((t, r) => t + r.valor, 0) }; });
-        const mxm = Math.max(1, ...por.flatMap(x => [x.g, x.e])), usados = por.map((x, i) => ({ ...x, i })).filter(x => x.g || x.e);
+        const chaves = ehNatal(det.n) ? [...MESES.slice(1).map((_, k) => mesKey(ano, k + 1)), mesKey(ano + 1, 0)] : MESES.map((_, k) => mesKey(ano, k));
+        const por = chaves.map(mk => { const rs = det.rs.filter(r => r.mes === mk), i = +mk.slice(5) - 1, outroAno = +mk.slice(0, 4) !== ano;
+          return { m: MESES[i], i, mk, rot: MESES[i].slice(0, 3) + (outroAno ? `/${mk.slice(2, 4)}` : ""), outroAno,
+            g: rs.filter(r => r.secao !== "receita").reduce((t, r) => t + r.valor, 0), e: rs.filter(r => r.secao === "receita").reduce((t, r) => t + r.valor, 0) }; });
+        const mxm = Math.max(1, ...por.flatMap(x => [x.g, x.e])), usados = por.filter(x => x.g || x.e);
         return (
         <div style={{ borderRadius:18, overflow:"hidden", border:`1px solid ${P.linha}`, background:P.papel }}>
           <div style={{ background:`linear-gradient(120deg, ${c1}, ${c2})`, color:"#fff", padding:"22px 24px", display:"flex", gap:18, alignItems:"center", flexWrap:"wrap", position:"relative" }}>
@@ -4352,12 +4357,12 @@ function DatasTematicas({ rows, ano, onPick, clientes, onSalvarDatas, onEditRow,
             <div style={{ fontSize:11, fontWeight:800, letterSpacing:".08em", color:c1, textTransform:"uppercase", marginBottom:8 }}>Mês a mês</div>
             <div style={{ display:"flex", gap:18, alignItems:"flex-end", flexWrap:"wrap" }}>
               {usados.map(x => (
-                <div key={x.i} onClick={() => onPick(x.i)} style={{ cursor:"pointer", textAlign:"center" }} title={`Abrir ${x.m}`}>
+                <div key={x.mk} onClick={() => !x.outroAno && onPick(x.i)} style={{ cursor: x.outroAno ? "default" : "pointer", textAlign:"center" }} title={x.outroAno ? `${x.m} de ${x.mk.slice(0, 4)}: conta para o Natal de ${ano}` : `Abrir ${x.m}`}>
                   <div style={{ display:"flex", gap:4, alignItems:"flex-end", height:70, justifyContent:"center" }}>
                     <div title={`Gastou ${brl(x.g)}`} style={{ width:16, height:`${x.g / mxm * 100}%`, minHeight: x.g ? 3 : 0, background:P.vermelho, borderRadius:"4px 4px 0 0" }}/>
                     <div title={`Entrou ${brl(x.e)}`} style={{ width:16, height:`${x.e / mxm * 100}%`, minHeight: x.e ? 3 : 0, background:P.verde, borderRadius:"4px 4px 0 0" }}/>
                   </div>
-                  <div style={{ fontSize:11, fontWeight:800, color:P.tinta, marginTop:4 }}>{x.m.slice(0, 3)}</div>
+                  <div style={{ fontSize:11, fontWeight:800, color:P.tinta, marginTop:4 }}>{x.rot}</div>
                 </div>
               ))}
               <div style={{ fontSize:11, color:P.suave, marginLeft:"auto" }}><span style={{ color:P.vermelho }}>■</span> gastou &nbsp; <span style={{ color:P.verde }}>■</span> entrou</div>
@@ -4420,7 +4425,7 @@ function TabelaData({ nome, ano, l, cor, receita, onEdit, onRemove, onAdd }) {
                     <input type="checkbox" checked={!!r.conferido} onChange={e => set({ conferido:e.target.checked })} title={r.conferido ? "Conferido com a agenda" : "Marcar como conferido"}
                       aria-label={`Conferido: ${r.descricao || "lançamento"}`} style={{ width:17, height:17, accentColor:"#1E9E4A", cursor:"pointer", verticalAlign:"middle" }}/></td>
                   <td style={td}><select className="fin-cell" value={r.mes.slice(5)} onChange={e => set({ mes:`${r.mes.slice(0, 4)}-${e.target.value}` })} style={{ ...cellBase, cursor:"pointer" }}>
-                    {MESES.map((m, i) => <option key={m} value={pad(i + 1)}>{m.slice(0, 3)}</option>)}</select></td>
+                    {MESES.map((m, i) => <option key={m} value={pad(i + 1)}>{m.slice(0, 3)}{+r.mes.slice(0, 4) !== ano ? `/${r.mes.slice(2, 4)}` : ""}</option>)}</select></td>
                   <td style={td}><TextCell value={r.dia} align="center" placeholder="—" onChange={v => set({ dia:v.replace(/\D/g, "").slice(0, 2) })}/></td>
                   <td style={td}><TextCell value={r.descricao} bold placeholder={receita ? "Ex.: Ensaio família Silva" : "Ex.: Árvore, luzes, figurino…"} onChange={v => set({ descricao:v })}/></td>
                   <td style={td}><MoneyCell value={r.valor} onChange={v => set({ valor:v })}/></td>
