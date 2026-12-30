@@ -4784,6 +4784,9 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
   useEffect(() => { try { localStorage.setItem("aigo-fin-geral-aba", sub); } catch {} }, [sub]);
   const [bal, setBal] = useState(() => { try { const v = localStorage.getItem("aigo-fin-balanco-aba"); return ABAS_BALANCO.some(([k]) => k === v) ? v : "aigo"; } catch { return "aigo"; } });
   useEffect(() => { try { localStorage.setItem("aigo-fin-balanco-aba", bal); } catch {} }, [bal]);
+  // fotografia = mesma regra do Balanço da fotografia (serviço Fotografia, ensaios de Natal e nomes marcados como foto)
+  const fotoSet = new Set(clientes?._nomes?.foto || []);
+  const ehFoto = r => r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao));
   const data = MESES.map((nome, m) => {
     const rs = rows.filter(r => r.mes === mesKey(ano, m));
     const sum = f => rs.filter(f).reduce((s, r) => s + r.valor, 0);
@@ -4794,10 +4797,10 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
     const gastos = fixo + variavel + extra;
     return { nome, m, receitas, fixo, variavel, extra, gastos, saldo: receitas - gastos,
       social: sum(r => r.secao === "receita" && r.servico === "Social Media"),
-      foto: sum(r => r.secao === "receita" && r.servico === "Fotografia"), pLonga, pCurta,
+      foto: sum(r => r.secao === "receita" && ehFoto(r)), pLonga, pCurta,
       // clientes de marketing (tudo que não é fotografia) separados por cidade
-      barbosa: sum(r => r.secao === "receita" && r.servico !== "Fotografia" && deBarbosa({ nome:r.descricao })),
-      maringa: sum(r => r.secao === "receita" && r.servico !== "Fotografia" && !deBarbosa({ nome:r.descricao })),
+      barbosa: sum(r => r.secao === "receita" && !ehFoto(r) && deBarbosa({ nome:r.descricao })),
+      maringa: sum(r => r.secao === "receita" && !ehFoto(r) && !deBarbosa({ nome:r.descricao })),
       vazio: !rs.length };
   });
   const tot = k => data.reduce((s, d) => s + d[k], 0);
