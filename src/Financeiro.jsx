@@ -952,6 +952,39 @@ function Linha({ valores, cor, w = 110, h = 34 }) {
 // ícone de cada card pelo nome
 const iconeKpi = l => /receita|recebid/i.test(l) ? "carteira" : /lucro|sobr|saldo|meta/i.test(l) ? "alvo" : /falta/i.test(l) ? "relogio" : /pago/i.test(l) ? "check"
   : /parcela/i.test(l) ? "repete" : /gasto/i.test(l) ? "recibo" : /patrim|rend|invest/i.test(l) ? "invest" : "grafico";
+// Média por mês (faturamento, gasto e lucro bruto), só com os meses que já têm lançamentos
+function MediaMeses({ data, ano }) {
+  const oculto = useContext(OcultarCtx);
+  const ms = data.filter(d => !d.vazio && (d.receitas || d.gastos));
+  if (!ms.length) return null;
+  const n = ms.length, med = k => ms.reduce((t, d) => t + d[k], 0) / n;
+  const itens = [["Faturamento", "receitas", P.verde], ["Gasto", "gastos", P.vermelho], ["Lucro bruto", "saldo", P.roxo2]];
+  const mostra = v => oculto ? "R$ •••" : brl(v);
+  return (
+    <div style={{ background:P.papel, border: TEMA_ESC ? `1px solid ${P.linha}` : "1px solid transparent", borderRadius:20, padding:"16px 18px 14px", boxShadow:"0 4px 16px rgba(30,20,60,.05)" }}>
+      <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap", marginBottom:12 }}>
+        <RotuloKpi label="Média por mês" cor={P.roxo}/>
+        <span style={{ fontSize:11, color:P.suave }}>{n === 12 ? `os 12 meses de ${ano}` : `${n} ${n === 1 ? "mês" : "meses"} com lançamentos em ${ano}`}</span>
+      </div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:0 }}>
+        {itens.map(([rot, k, cor], i) => { const m = med(k), mx = Math.max(1, ...data.map(d => Math.abs(d[k]))), acima = ms.filter(d => d[k] >= m).length;
+          return (
+            <div key={k} style={{ padding:"4px 16px", borderLeft: i ? `1px solid ${P.linha}` : "none", minWidth:0 }}>
+              <div style={{ fontSize:11, fontWeight:800, letterSpacing:".06em", textTransform:"uppercase", color:cor }}>{rot}</div>
+              <div style={{ fontSize:22, fontWeight:900, color: k === "saldo" && m < 0 ? P.vermelho : P.tinta, marginTop:4, letterSpacing:"-.01em" }}>{mostra(m)}</div>
+              {/* barrinhas dos meses com a linha da média */}
+              <div className="fin-oculto" style={{ position:"relative", display:"flex", alignItems:"flex-end", gap:3, height:34, marginTop:10 }}>
+                {data.map(d => <div key={d.m} title={`${d.nome}: ${brl(d[k])}`} style={{ flex:1, height:`${Math.abs(d[k]) / mx * 100}%`, minHeight: d[k] ? 2 : 0,
+                  background: d[k] < 0 ? P.vermelho : cor, opacity: d[k] >= m ? .9 : .35, borderRadius:3 }}/>)}
+                <div style={{ position:"absolute", left:0, right:0, bottom:`${Math.max(0, m) / mx * 100}%`, borderTop:`1.5px dashed ${P.tinta}`, opacity:.35 }}/>
+              </div>
+              <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{k === "saldo" && med("receitas") ? `margem média ${(m / med("receitas") * 100).toFixed(0)}% · ` : ""}{acima} de {n} acima da média</div>
+            </div>
+          ); })}
+      </div>
+    </div>
+  );
+}
 function RotuloKpi({ label, cor }) {
   return <div style={{ display:"flex", alignItems:"center", gap:7, fontSize:11.5, fontWeight:700, color:P.suave }}>
     <span style={{ width:24, height:24, borderRadius:7, display:"grid", placeItems:"center", background:P.lilasClaro, color:cor }}><Ic n={iconeKpi(label)} s={14}/></span>{label}</div>;
@@ -4845,6 +4878,8 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
           sub={tot("receitas") ? `Margem ${(tot("saldo") / tot("receitas") * 100).toFixed(0)}%` : ""}/>
         <Kpi label="20% empresa" value={brl(tot("receitas") * .2)} color={P.laranja} sub="Soma da coluna 20% das receitas"/>
       </div>
+
+      <MediaMeses data={data} ano={ano}/>
 
       {tot("barbosa") + tot("maringa") > 0 && (() => {
         const tt = tot("barbosa") + tot("maringa"), mMax = Math.max(1, ...data.flatMap(d => [d.barbosa, d.maringa]));
