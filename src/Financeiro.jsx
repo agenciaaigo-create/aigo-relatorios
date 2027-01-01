@@ -4676,13 +4676,15 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const serieD = linD.slice(-3).map(l => ({ ano:l.ano, v:l.ms.map(x => x ? x.ent : null) }));
   // ── meta do próximo ano ──
   const metaCresc = clientes._meta?.cresc || 20;
-  const linHoje = dLin(anoHoje), linAnt = dLin(anoHoje - 1);
+  // ano base da meta: o ano atual, ou o anterior enquanto o ano novo ainda tem menos de 2 meses lançados (ex.: janeiro)
+  const anoRef = dLin(anoHoje)?.ent > 0 && dLin(anoHoje).nMeses >= 2 ? anoHoje : ([...linD].reverse().find(l => l.ano < anoHoje && l.ent > 0)?.ano ?? anoHoje);
+  const linHoje = dLin(anoRef), linAnt = dLin(anoRef - 1);
   const parcialHoje = linHoje && linHoje.nMeses < 12;
   const baseMeta = linHoje ? (parcialHoje && linHoje.nMeses ? linHoje.ent / linHoje.nMeses * 12 : linHoje.ent) : 0;
-  const metaAno = baseMeta * (1 + metaCresc / 100), anoMeta = anoHoje + 1;
+  const metaAno = baseMeta * (1 + metaCresc / 100), anoMeta = anoRef + 1;
   const shareMkt = linHoje && linHoje.ent && linHoje.mkt != null ? linHoje.mkt / linHoje.ent : 0.5;
   const ativosHoje = cls.filter(c => ativoEm(c, mesAtual)), ticketAigo = ativosHoje.length ? ativosHoje.reduce((t, c) => t + (c.valor || 0), 0) / ativosHoje.length : 0;
-  const fotoHoje = linF.find(l => l.ano === anoHoje), ticketFoto = fotoHoje?.ticket || 0;
+  const fotoHoje = linF.find(l => l.ano === anoRef), ticketFoto = fotoHoje?.ticket || 0;
   const mktMeta = metaAno * shareMkt, fotoMeta = metaAno - mktMeta, mktBase = baseMeta * shareMkt, fotoBase = baseMeta - mktBase;
   const cliFaltam = ticketAigo ? Math.max(0, Math.ceil((mktMeta - mktBase) / 12 / ticketAigo)) : 0;
   const ensaiosMeta = ticketFoto ? Math.round(fotoMeta / ticketFoto) : 0;
@@ -4730,7 +4732,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
           </div>
           <div className="fin-print-so" style={{ fontSize:12, fontWeight:800, color:P.roxo }}>{grafAno === "ent" ? "Geral" : grafAno === "mkt" ? "Agência" : "Fotografia"}</div>
           <GraficoBarrasAno barras={barrasAno} laranja={grafAno === "foto"} meta={{ ano:anoMeta, v: grafAno === "mkt" ? mktMeta : grafAno === "foto" ? fotoMeta : metaAno, pct:metaCresc }}/>
-          {barrasAno.some(b => b.parcial) && <div style={{ fontSize:10.5, color:P.suave }}>* {anoHoje} até hoje ({linHoje.nMeses} {linHoje.nMeses > 1 ? "meses" : "mês"}); o % compara os mesmos meses.</div>}
+          {barrasAno.some(b => b.parcial) && (() => { const nm = dLin(anoHoje)?.nMeses || 0; return <div style={{ fontSize:10.5, color:P.suave }}>* {anoHoje} até hoje ({nm} {nm > 1 ? "meses" : "mês"}); o % compara os mesmos meses.</div>; })()}
         </div>
         <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
           <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>🎯 Traçar a meta de {anoMeta}</div>
