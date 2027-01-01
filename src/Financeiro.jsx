@@ -268,6 +268,7 @@ const ICONES = {
   disco:'<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   pessoas:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 11.5a3 3 0 1 0 0-6M21 20c0-2.6-1.6-4.8-4-5.6"/>',
   pino:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  estrela:'<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   calendario:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 13.5l.9 1.8 2 .3-1.4 1.4.3 2-1.8-1-1.8 1 .3-2-1.4-1.4 2-.3z"/>', nuvem:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/>', upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
 };
 function Ic({ n, s = 16, w = 1.8, style }) {
@@ -4806,9 +4807,140 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   );
 }
 
-const ABAS_BALANCO = [["aigo", "ai.go", "pessoas"], ["foto", "Fotografia", "camera"], ["anos", "Comparar anos", "grafico"]];
+const ABAS_BALANCO = [["aigo", "ai.go", "pessoas"], ["foto", "Fotografia", "camera"], ["anos", "Comparar anos", "grafico"], ["retro", "Retrospectiva", "estrela"]];
+
+// ── Retrospectiva do ano: um resumo bonito de tudo que aconteceu ──
+function Retrospectiva({ rows, ano, clientes, onComparar }) {
+  const raiz = useRef(null), oculto = useContext(OcultarCtx);
+  const fotoSet = new Set(clientes?._nomes?.foto || []);
+  const ehFoto = r => r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao));
+  const doAno = rows.filter(r => r.mes.startsWith(`${ano}-`));
+  const rec = doAno.filter(r => r.secao === "receita" && r.valor > 0), gas = doAno.filter(r => ["fixo", "variavel", "extra"].includes(r.secao) && r.valor > 0);
+  const soma = l => l.reduce((t, r) => t + (r.valor || 0), 0);
+  const ms = MESES.map((nome, m) => { const k = mesKey(ano, m), e = soma(rec.filter(r => r.mes === k)), g = soma(gas.filter(r => r.mes === k));
+    return { nome, m, e, g, s: e - g, usado: rows.some(r => r.mes === k) }; });
+  const usados = ms.filter(d => d.usado && (d.e || d.g)), n = usados.length || 1;
+  const ent = soma(rec), sai = soma(gas), sobrou = ent - sai, foto = soma(rec.filter(ehFoto)), mkt = ent - foto;
+  const mv = v => oculto ? "R$ •••" : brl(v);
+  const mil = v => oculto ? "R$ •••" : Math.abs(v) >= 10000 ? `R$ ${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits:1 })} mil` : brl(v);
+  if (!rec.length && !gas.length) return <div style={{ ...caixaBloco, padding:"28px 24px", fontSize:13, color:P.suave }}>Ainda não há lançamentos em {ano} para montar a retrospectiva.</div>;
+  // ano anterior: planilha colada (Comparar anos) ou lançamentos do site
+  const h = clientes?._hist?.anos?.[ano - 1];
+  const entAnt = h ? MESES.reduce((t, _, m) => t + (entDoMes(h[m] || {}) || 0), 0) : soma(rows.filter(r => r.mes.startsWith(`${ano - 1}-`) && r.secao === "receita" && r.valor > 0));
+  const cresc = entAnt ? (ent - entAnt) / entAnt * 100 : null;
+  const melhor = usados.reduce((b, d) => !b || d.e > b.e ? d : b, null), apertado = usados.reduce((b, d) => !b || d.s < b.s ? d : b, null);
+  const mx = Math.max(1, ...ms.map(d => d.e));
+  // clientes de marketing (agrupa pelo nome)
+  const porCli = {}; rec.filter(r => !ehFoto(r)).forEach(r => { const k = semAcento(r.descricao).trim(); if (!k) return; (porCli[k] = porCli[k] || { nome:r.descricao.trim(), v:0 }).v += r.valor; });
+  const top = Object.values(porCli).sort((a, b) => b.v - a.v).slice(0, 5);
+  const antes = new Set(rows.filter(r => r.mes < `${ano}-01` && r.secao === "receita" && !ehFoto(r)).map(r => semAcento(r.descricao).trim()));
+  const novos = antes.size ? Object.keys(porCli).filter(k => !antes.has(k)).length : null;
+  const barbosa = soma(rec.filter(r => !ehFoto(r) && deBarbosa({ nome:r.descricao })));
+  // fotografia (mesma conta do Balanço da fotografia)
+  const tipoDe = r => PAGTO_FOTO.includes(r.tipo) ? r.tipo : r.servico === "Natal" ? "Natal" : (r.tipo || "Sem tipo");
+  const tipos = {}, ensMes = MESES.map((_, m) => { const vistos = new Set(); let c = 0;
+    rec.filter(r => ehFoto(r) && r.mes === mesKey(ano, m)).forEach(r => { const t = tipoDe(r); if (PAGTO_FOTO.includes(t)) return;
+      const k = `${semAcento(r.descricao) || r.id}|${t}`; if (vistos.has(k)) return; vistos.add(k); c++; tipos[t] = (tipos[t] || 0) + 1; }); return c; });
+  const ensaios = ensMes.reduce((a, b) => a + b, 0), mEns = ensMes.indexOf(Math.max(...ensMes));
+  const tipoTop = Object.entries(tipos).filter(([t]) => t !== "Sem tipo").sort((a, b) => b[1] - a[1])[0];
+  // Natal (o que cai em janeiro do ano seguinte conta para este Natal)
+  const natal = rows.filter(r => ((r.mes.startsWith(`${ano}-`) && r.mes.slice(5) !== "01") || r.mes === `${ano + 1}-01`) && daData(r, "Natal"));
+  const natalRes = soma(natal.filter(r => r.secao === "receita")) - soma(natal.filter(r => r.secao !== "receita"));
+  // destaques
+  const porDia = {}; rec.forEach(r => { const k = `${r.mes}-${r.dia || 0}`; porDia[k] = (porDia[k] || 0) + r.valor; });
+  const maiorDia = Math.max(0, ...Object.values(porDia));
+  const porCat = {}; gas.forEach(r => { const k = r.categoria || "Sem categoria"; porCat[k] = (porCat[k] || 0) + r.valor; });
+  const catTop = Object.entries(porCat).filter(([k]) => k !== "Sem categoria").sort((a, b) => b[1] - a[1])[0];
+  const card = { ...caixaBloco, padding:"18px 20px" };
+  const lab = { fontSize:11, fontWeight:800, letterSpacing:".07em", textTransform:"uppercase", color:P.suave };
+  const tit = { fontSize:13.5, fontWeight:800, color:P.tinta, marginBottom:8 };
+  const linha = (a, b, cor) => <div key={a} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13, padding:"8px 0", borderBottom:`1px solid ${P.linha}` }}>
+    <span style={{ color:P.tinta, minWidth:0 }}>{a}</span><b style={{ marginLeft:"auto", color: cor || P.tinta, whiteSpace:"nowrap" }}>{b}</b></div>;
+  const pill = t => <span style={{ display:"inline-block", background:"rgba(255,255,255,.18)", borderRadius:999, padding:"5px 12px", fontSize:12, fontWeight:700 }}>{t}</span>;
+  return (
+    <div ref={raiz} style={{ display:"flex", flexDirection:"column", gap:14 }}>
+      <div style={{ borderRadius:24, padding:"28px 30px", color:"#fff", background:"linear-gradient(125deg,#3B1C7E,#6B3FD4 60%,#E07020)", display:"flex", gap:20, flexWrap:"wrap", alignItems:"flex-start" }}>
+        <div style={{ flex:"1 1 340px", minWidth:0 }}>
+          <div style={{ fontSize:13, fontWeight:700, opacity:.85 }}>ai.go · Retrospectiva</div>
+          <div style={{ fontSize:42, fontWeight:900, letterSpacing:"-.02em", margin:"6px 0 4px" }}>Seu {ano}</div>
+          <div style={{ fontSize:15, opacity:.92 }}>Entraram <b>{mv(ent)}</b> e {sobrou >= 0 ? "sobraram" : "faltaram"} <b>{mv(Math.abs(sobrou))}</b> no ano.</div>
+          <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:14 }}>
+            {ent > 0 && pill(`margem ${Math.round(sobrou / ent * 100)}%`)}
+            {cresc != null && pill(`${cresc >= 0 ? "▲" : "▼"} ${Math.abs(Math.round(cresc))}% vs ${ano - 1}`)}
+            {ensaios > 0 && pill(`${ensaios} ensaios`)}
+          </div>
+        </div>
+        {melhor && <div style={{ textAlign:"right", marginLeft:"auto" }}>
+          <div style={{ fontSize:11, fontWeight:800, letterSpacing:".08em", opacity:.8 }}>MELHOR MÊS</div>
+          <div style={{ fontSize:30, fontWeight:900 }}>{melhor.nome}</div>
+          <div style={{ fontSize:13, opacity:.9 }}>{mv(melhor.e)} entraram</div>
+        </div>}
+      </div>
+
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))", gap:14 }}>
+        {[["Faturamento", mil(ent), `média ${mv(ent / n)}/mês`, P.tinta], ["Gastos", mil(sai), `média ${mv(sai / n)}/mês`, P.tinta],
+          ["Lucro bruto", mil(sobrou), `média ${mv(sobrou / n)}/mês`, sobrou >= 0 ? P.verde : P.vermelho],
+          ["20% da empresa", mil(ent * .2), "soma da coluna 20%", P.tinta]].map(([a, b, c, cor]) =>
+          <div key={a} style={card}><div style={lab}>{a}</div><div style={{ fontSize:25, fontWeight:900, letterSpacing:"-.01em", marginTop:4, color:cor }}>{b}</div><div style={{ fontSize:12, color:P.suave, marginTop:4 }}>{c}</div></div>)}
+      </div>
+
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:14 }}>
+        <div style={card}>
+          <div style={tit}>Mês a mês</div>
+          <div className="fin-oculto" style={{ display:"flex", alignItems:"flex-end", gap:7, height:130 }}>
+            {ms.map(d => <div key={d.m} style={{ flex:1, textAlign:"center" }} title={`${d.nome}: ${brl(d.e)}`}>
+              <div style={{ height: d.e / mx * 108, minHeight: d.e ? 3 : 0, background: melhor && d.m === melhor.m ? P.laranja : "#6B3FD4", opacity: melhor && d.m === melhor.m ? 1 : .75, borderRadius:"6px 6px 2px 2px" }}/>
+              <div style={{ fontSize:10.5, fontWeight:700, color:P.suave, marginTop:5 }}>{d.nome[0]}</div></div>)}
+          </div>
+          <div style={{ fontSize:12, color:P.suave, marginTop:8 }}>{melhor ? `${melhor.nome} foi o mês que mais entrou. ` : ""}Em média entraram {mv(ent / n)} por mês.</div>
+        </div>
+        <div style={card}>
+          <div style={tit}>De onde veio</div>
+          <div style={{ height:10, borderRadius:999, background:P.linha, overflow:"hidden", display:"flex" }}>
+            <div style={{ width:`${ent ? mkt / ent * 100 : 0}%`, background:P.roxo }}/><div style={{ width:`${ent ? foto / ent * 100 : 0}%`, background:P.laranja }}/></div>
+          <div style={{ display:"flex", justifyContent:"space-between", marginTop:10, fontSize:13 }}>
+            <div><b style={{ color:P.roxo }}>Agência</b><div style={{ fontWeight:800, fontSize:17, color:P.tinta }}>{mil(mkt)}</div><div style={{ fontSize:12, color:P.suave }}>{ent ? Math.round(mkt / ent * 100) : 0}%</div></div>
+            <div style={{ textAlign:"right" }}><b style={{ color:P.laranja }}>Fotografia</b><div style={{ fontWeight:800, fontSize:17, color:P.tinta }}>{mil(foto)}</div><div style={{ fontSize:12, color:P.suave }}>{ent ? Math.round(foto / ent * 100) : 0}%</div></div>
+          </div>
+          {mkt > 0 && <div style={{ borderTop:`1px solid ${P.linha}`, marginTop:12, paddingTop:10, fontSize:12.5, display:"flex", justifyContent:"space-between", color:P.tinta }}>
+            <span>Barbosa <b>{mil(barbosa)}</b></span><span>Maringá <b>{mil(mkt - barbosa)}</b></span></div>}
+        </div>
+      </div>
+
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))", gap:14 }}>
+        <div style={card}><div style={tit}>Top 5 clientes</div>
+          {top.length ? top.map((c, i) => <div key={c.nome} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13, padding:"7px 0", borderBottom: i < top.length - 1 ? `1px solid ${P.linha}` : "none" }}>
+            <span style={{ width:22, height:22, borderRadius:999, background:P.lilasClaro, color:P.roxo, fontWeight:800, fontSize:11, display:"grid", placeItems:"center", flexShrink:0 }}>{i + 1}</span>
+            <span style={{ color:P.tinta, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{c.nome}</span><b style={{ marginLeft:"auto", color:P.tinta }}>{mv(c.v)}</b></div>)
+            : <div style={{ fontSize:12.5, color:P.suave }}>Sem receitas de marketing em {ano}.</div>}
+        </div>
+        <div style={card}><div style={tit}>Fotografia em números</div>
+          {linha("Entrou com fotografia", mv(foto))}
+          {linha("Ensaios no ano", ensaios)}
+          {tipoTop && linha("Mais feito", `${tipoTop[0]} · ${tipoTop[1]}`)}
+          {ensaios > 0 && linha("Mês com mais ensaios", `${MESES[mEns]} · ${ensMes[mEns]}`)}
+          {ensaios > 0 && linha("Ticket médio", mv(foto / ensaios))}
+          {natal.length > 0 && linha(`Natal ${natalRes >= 0 ? "deu de lucro" : "ficou no negativo"}`, mv(Math.abs(natalRes)), natalRes >= 0 ? P.verde : P.vermelho)}
+        </div>
+        <div style={card}><div style={tit}>Destaques</div>
+          {maiorDia > 0 && linha("Maior entrada num dia", mv(maiorDia))}
+          {apertado && linha("Mês mais apertado", `${apertado.nome} · ${mv(apertado.s)}`, apertado.s < 0 ? P.vermelho : undefined)}
+          {novos != null && linha("Clientes novos", novos)}
+          {catTop && linha("Maior gasto", catTop[0])}
+          {linha("Meses no azul", `${usados.filter(d => d.s >= 0).length} de ${usados.length}`, P.verde)}
+        </div>
+      </div>
+
+      <div className="fin-noprint" style={{ display:"flex", justifyContent:"center", gap:10, flexWrap:"wrap" }}>
+        <Btn primary onClick={() => exportarPDF(raiz.current, `Retrospectiva ${ano}`)}>Exportar PDF</Btn>
+        <button onClick={onComparar} style={{ border:"none", background:P.papel, color:P.roxo, borderRadius:999, padding:"9px 18px", fontFamily:FONT, fontSize:13, fontWeight:800, cursor:"pointer", boxShadow:"0 4px 16px rgba(30,20,60,.06)" }}>Comparar com {ano - 1}</button>
+      </div>
+      {rodapePDF(`Retrospectiva ${ano}`)}
+    </div>
+  );
+}
 const ABAS_GERAL = [["resumo", "Resumo", "grafico"], ["clientes", "Clientes", "pessoas"], ["maringa", "Maringá", "pino"], ["datas", "Datas", "calendario"]];
-function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
+function Geral({ modo, rows, ano, onPick, onVerLinhas, onRetro, clientes, onCliente, onApagarCliente, onMeta, setMsg, onSalvarAgora, onEditRow, onAddRow, onRemoveRow }) {
   const [hover, setHover] = useState(null);
   // tabela do ano: fechada mostra só receitas, total gastos e saldo; a seta abre os detalhes
   const [det, setDet] = useState(() => { try { return localStorage.getItem("aigo-fin-geral-det") === "1"; } catch { return false; } });
@@ -4817,6 +4949,7 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
   useEffect(() => { try { localStorage.setItem("aigo-fin-geral-aba", sub); } catch {} }, [sub]);
   const [bal, setBal] = useState(() => { try { const v = localStorage.getItem("aigo-fin-balanco-aba"); return ABAS_BALANCO.some(([k]) => k === v) ? v : "aigo"; } catch { return "aigo"; } });
   useEffect(() => { try { localStorage.setItem("aigo-fin-balanco-aba", bal); } catch {} }, [bal]);
+  useEffect(() => { if (modo === "balanco" && localStorage.getItem("aigo-fin-abrir-retro") === "1") { localStorage.removeItem("aigo-fin-abrir-retro"); setBal("retro"); } }, [modo]);
   // fotografia = mesma regra do Balanço da fotografia (serviço Fotografia, ensaios de Natal e nomes marcados como foto)
   const fotoSet = new Set(clientes?._nomes?.foto || []);
   const ehFoto = r => r.servico === "Fotografia" || r.servico === "Natal" || fotoSet.has(semAcento(r.descricao));
@@ -4859,6 +4992,7 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
     {bal === "aigo" && <BalancoAigo rows={rows} ano={ano} clientes={clientes} onPick={onPick} onVerLinhas={onVerLinhas} onSalvarCliente={onCliente} onMeta={onMeta} setMsg={setMsg}/>}
     {bal === "foto" && <BalancoFoto rows={rows} ano={ano} fotoNomes={clientes._nomes?.foto} onPick={onPick} onVerLinhas={onVerLinhas}/>}
     {bal === "anos" && <ComparaAnos rows={rows} clientes={clientes} ano={ano} onSalvarCliente={onCliente} setMsg={setMsg}/>}
+    {bal === "retro" && <Retrospectiva rows={rows} ano={ano} clientes={clientes} onComparar={() => setBal("anos")}/>}
   </div>;
   if (sub === "clientes") return <div style={{ display:"flex", flexDirection:"column", gap:20 }}>{abas}
     <Clientes clientes={clientes} rows={rows} ano={ano} onSalvar={onCliente} onApagar={onApagarCliente} onMeta={onMeta} setMsg={setMsg} onSalvarAgora={onSalvarAgora}/></div>;
@@ -4869,6 +5003,12 @@ function Geral({ modo, rows, ano, onPick, onVerLinhas, clientes, onCliente, onAp
   return (
     <div style={{ display:"flex", flexDirection:"column", gap:20 }}>
       {abas}
+      {new Date().getMonth() === 0 && onRetro && rows.some(r => r.mes.startsWith(`${new Date().getFullYear() - 1}-`)) &&
+        <button onClick={() => { try { localStorage.setItem("aigo-fin-abrir-retro", "1"); } catch {} onRetro(new Date().getFullYear() - 1); }}
+          style={{ border:"none", cursor:"pointer", textAlign:"left", borderRadius:18, padding:"14px 18px", color:"#fff", fontFamily:FONT,
+            background:"linear-gradient(125deg,#3B1C7E,#6B3FD4 60%,#E07020)", display:"flex", alignItems:"center", gap:12 }}>
+          <Ic n="estrela" s={20}/><span style={{ fontSize:14, fontWeight:800 }}>Sua retrospectiva {new Date().getFullYear() - 1} está pronta</span>
+          <span style={{ marginLeft:"auto", fontSize:13, fontWeight:700, opacity:.9 }}>ver ›</span></button>}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))", gap:12 }}>
         <Kpi label={`Receitas ${ano}`} value={brl(tot("receitas"))} color={P.verde}
           sub={`Social Media ${brl(tot("social"))} · Foto ${brl(tot("foto"))}`}/>
@@ -5939,7 +6079,7 @@ function FinanceiroApp({ senha, sair }) {
             </div>
           );
         })()}
-        {aba === "geral" || aba === "balanco" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral modo={aba} rows={rowsEsp} ano={ano} onPick={setAba} clientes={clientes} setMsg={setMsg} onSalvarAgora={salvarAgora}
+        {aba === "geral" || aba === "balanco" ? (pessoal ? <GeralPessoal rows={rowsEsp} ano={ano} onPick={setAba}/> : <Geral modo={aba} rows={rowsEsp} ano={ano} onPick={setAba} onRetro={a => { setAno(a); setAba("balanco"); }} clientes={clientes} setMsg={setMsg} onSalvarAgora={salvarAgora}
           onVerLinhas={(m, ids, txt) => { setAba(m); setDestaque(new Set(ids)); setFiltro(FILTRO0);
             setMsg(`🔎 ${txt}: ${ids.length} lançamento${ids.length > 1 ? "s" : ""} grifado${ids.length > 1 ? "s" : ""} em amarelo nas Receitas.`);
             setTimeout(() => document.querySelector(`tr[data-id="${ids[0]}"]`)?.scrollIntoView({ behavior:"smooth", block:"center" }), 350); }}
