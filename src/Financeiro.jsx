@@ -3903,18 +3903,25 @@ function BalancoFoto({ rows, ano, onPick, onVerLinhas, fotoNomes = [] }) {
           <span style={{ height:12, borderRadius:4, background:corTipo(t), width:`calc(${n / mxT} * (100% - 210px))`, minWidth:6 }}/>
           <b>{n}</b><span style={{ color:P.suave, fontSize:11 }}>{(n / total * 100).toFixed(0)}%</span></div>)}
       </div>}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))", gap:10, padding:"6px 16px 16px" }}>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))", gap:10, padding:"6px 16px 16px" }}>
         {meses.map(d => (
-          <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`} style={{ border:`1px solid ${P.linha}`, borderRadius:12, padding:10, background:P.papel,
+          <div key={d.m} role="button" tabIndex={0} onClick={() => onPick && onPick(d.m)} onKeyDown={e => { if (e.key === "Enter") onPick && onPick(d.m); }} title={`Abrir ${d.nome}`} style={{ border: top && d.m === top.m && d.n ? `1.5px solid ${P.laranja}` : `1px solid ${P.linha}`, borderRadius:14, padding:"12px 12px 10px", background:P.papel,
             textAlign:"left", fontFamily:FONT, color:P.tinta, cursor:"pointer", opacity: d.n || d.valor ? 1 : .55, display:"flex", flexDirection:"column" }}>
-            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", fontSize:12, color:P.suave, fontWeight:700 }}>
-              {d.nome.slice(0, 3)}<b style={{ color:P.roxo, fontSize:18 }}>{d.n || "—"}</b></div>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", fontSize:12, color:P.suave, fontWeight:800 }}>
+              {d.nome.slice(0, 3)}{top && d.m === top.m && d.n > 0 && <span style={{ fontSize:9.5, fontWeight:800, color:P.laranja, background:"#FFF4E8", borderRadius:999, padding:"2px 7px" }}>★ recorde</span>}</div>
+            {/* quantos ensaios no mês */}
+            <div style={{ display:"flex", alignItems:"baseline", gap:5, marginTop:4 }}>
+              <b style={{ fontSize:28, fontWeight:900, lineHeight:1, color: top && d.m === top.m && d.n ? P.laranja : P.roxo }}>{d.n || 0}</b>
+              <span style={{ fontSize:11.5, fontWeight:700, color:P.suave }}>{d.n === 1 ? "ensaio" : "ensaios"}</span></div>
+            <div style={{ height:5, borderRadius:999, background:P.linha, marginTop:7, marginBottom:4, overflow:"hidden" }}>
+              <div style={{ width:`${top && top.n ? d.n / top.n * 100 : 0}%`, height:"100%", borderRadius:999, background: top && d.m === top.m ? P.laranja : P.roxo2 }}/></div>
             {Object.entries(d.tipos).sort((a, b) => b[1] - a[1]).map(([t, n]) => { const c = corTipo(t); return (
               <button key={t} onClick={e => { e.stopPropagation(); onVerLinhas ? onVerLinhas(d.m, d.ids[t], `${t} em ${d.nome.toLowerCase()}`) : onPick && onPick(d.m); }}
                 title={`Ver ${t} de ${d.nome.toLowerCase()} grifado na tabela`} style={{ display:"flex", justifyContent:"space-between", fontSize:11, marginTop:4, padding:"2px 7px",
                 borderRadius:6, fontWeight:700, background:`${c}22`, color:c, border:"none", fontFamily:FONT, cursor:"pointer", width:"100%" }}>
                 <span>{t}</span><span>{n} ›</span></button>); })}
-            {d.valor > 0 && <div style={{ fontSize:10.5, color:P.suave, marginTop:6 }}>{brl(d.valor)}</div>}
+            {d.valor > 0 && <div style={{ marginTop:"auto", paddingTop:8 }}><div style={{ borderTop:`1px solid ${P.linha}`, paddingTop:7, fontSize:10.5, color:P.suave }}>
+              <b style={{ color:P.tinta, fontSize:12 }}>{brl(d.valor)}</b>{d.n > 0 && <div>R$ {Math.round(d.valor / d.n).toLocaleString("pt-BR")} por ensaio</div>}</div></div>}
           </div>
         ))}
       </div>
