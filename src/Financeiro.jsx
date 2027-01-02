@@ -4569,19 +4569,20 @@ function GraficoAnos({ series, fmt }) {
 }
 
 function GraficoBarrasAno({ barras, meta, laranja }) {
-  const todas = meta ? [...barras, meta] : barras, n = todas.length;
+  const metas = Array.isArray(meta) ? meta : meta ? [meta] : [];
+  const todas = [...barras, ...metas], n = todas.length;
   const W = 560, H = 270, base = H - 30, topo = 46, mx = Math.max(1, ...todas.map(b => b.v)) * 1.02;
   const passo = (W - 40) / n, bw = Math.min(84, passo * .6), x = i => 20 + i * passo + (passo - bw) / 2, h = v => v / mx * (base - topo);
   const mil = v => v >= 1e6 ? `R$ ${(v / 1e6).toFixed(1).replace(".", ",")} mi` : `R$ ${Math.round(v / 1000)} mil`;
   const cores = laranja ? ["#FBE3CF", "#F6C9A4", "#F0AE77", "#E8873C", "#D86E22", "#C45A10"] : ["#D9CEF3", "#B9A6E6", "#9A80DE", P.lilas, P.roxo2, P.roxo];
   return <svg viewBox={`0 0 ${W} ${H}`} style={{ width:"100%", height:"auto", display:"block", fontFamily:FONT }}>
     <line x1={10} x2={W - 10} y1={base} y2={base} stroke={P.linha}/>
-    {todas.map((b, i) => { const ehMeta = meta && i === n - 1, y = base - h(b.v), cor = cores[Math.max(0, cores.length - barras.length + i)] || P.roxo;
+    {todas.map((b, i) => { const ehMeta = i >= barras.length, y = base - h(b.v), cor = cores[Math.max(0, cores.length - barras.length + i)] || P.roxo;
       return <g key={b.ano}>
         {ehMeta ? <rect x={x(i)} y={y} width={bw} height={h(b.v)} rx={8} fill="#FFF4E8" stroke={P.laranja} strokeWidth={2} strokeDasharray="6 4"/>
           : <rect x={x(i)} y={y} width={bw} height={h(b.v)} rx={8} fill={cor} opacity={b.parcial ? .85 : 1}/>}
-        {ehMeta && <text x={x(i) + bw / 2} y={y - 26} textAnchor="middle" fontSize="12" fontWeight="800" fill={P.laranja}>🎯 meta</text>}
-        <text x={x(i) + bw / 2} y={y - 9} textAnchor="middle" fontSize="13" fontWeight="900" fill={P.tinta}>{mil(b.v)}</text>
+        {ehMeta && metas.length === 1 && <text x={x(i) + bw / 2} y={y - 26} textAnchor="middle" fontSize="12" fontWeight="800" fill={P.laranja}>🎯 meta</text>}
+        <text x={x(i) + bw / 2} y={y - 9} textAnchor="middle" fontSize="13" fontWeight="900" fill={ehMeta && metas.length > 1 ? P.laranja : P.tinta}>{mil(b.v)}</text>
         <text x={x(i) + bw / 2} y={H - 10} textAnchor="middle" fontSize="13" fontWeight="800" fill={ehMeta ? P.laranja : P.roxo}>{b.ano}{b.parcial ? "*" : ""}</text>
         {b.pct != null && <g><rect x={x(i) - (passo - bw) / 2 - 24} y={base - h(b.v) / 2 - 12} width={48} height={22} rx={11} fill={b.pct >= 0 ? "#E8F6EC" : "#FDECEC"}/>
           <text x={x(i) - (passo - bw) / 2} y={base - h(b.v) / 2 + 3} textAnchor="middle" fontSize="11" fontWeight="900" fill={b.pct >= 0 ? P.verde : P.vermelho}>{b.pct >= 0 ? "+" : "−"}{Math.abs(Math.round(b.pct))}%</text></g>}
@@ -4690,7 +4691,16 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
   const ensaiosMeta = ticketFoto ? Math.round(fotoMeta / ticketFoto) : 0;
   // gráfico por ano: Geral (ent), Agência (mkt) ou Fotografia (foto)
   const barrasAno = linD.filter(l => l[grafAno] != null).slice(-4).map(l => { const pv = dLin(l.ano - 1), g = pv ? compara(l, pv, grafAno) : null; return { ano:l.ano, v:l[grafAno], pct: g ? g.pct : null, parcial: l.atual && l.nMeses < 12 }; });
-  const mudarCresc = v => { onSalvarCliente && onSalvarCliente("_meta", { ...(clientes._meta || {}), cresc:v }); setMsg && setMsg(`🎯 Meta: crescer ${v}% em ${anoMeta}.`); };
+  // projeção dos próximos 3 anos: um % por ano (o 2º e o 3º seguem o 1º até você mudar)
+  const tres = !!clientes._meta?.tres;
+  const crescAno = [metaCresc, clientes._meta?.cresc2 ?? metaCresc, clientes._meta?.cresc3 ?? metaCresc];
+  const salvarMeta = o => onSalvarCliente && onSalvarCliente("_meta", { ...(clientes._meta || {}), ...o });
+  const mudarCresc = v => { salvarMeta(tres ? { cresc:v, cresc2:null, cresc3:null } : { cresc:v }); setMsg && setMsg(tres ? `🎯 Projeção: crescer ${v}% por ano.` : `🎯 Meta: crescer ${v}% em ${anoMeta}.`); };
+  const mudarCrescAno = k => { const t = window.prompt(`Quanto crescer em ${anoRef + k + 1}? (em %)`, String(crescAno[k])); if (t == null) return; const v = Math.round(parseValor(t));
+    if (!(v > -100)) return; salvarMeta(k === 0 ? { cresc:v } : { [`cresc${k + 1}`]:v }); };
+  const proj = []; crescAno.reduce((v, c, k) => { const nv = v * (1 + c / 100); proj.push({ ano: anoRef + k + 1, v: nv, pct: c }); return nv; }, baseMeta);
+  const margemHoje = linHoje && linHoje.ent && linHoje.sobrou != null ? linHoje.sobrou / linHoje.ent : null;
+  const shareGraf = grafAno === "mkt" ? shareMkt : grafAno === "foto" ? 1 - shareMkt : 1;
   const mil = v => `R$ ${Math.round(v / 1000).toLocaleString("pt-BR")} mil`;
   const cardM = (l, v, sub, bg = "#FFF4E8", cor = "#A0560F") => <div style={{ flex:"1 1 150px", background:bg, borderRadius:12, padding:"10px 12px", minWidth:0 }}>
     <div style={{ fontSize:9.5, fontWeight:800, letterSpacing:".07em", color:cor, textTransform:"uppercase" }}>{l}</div>
@@ -4724,25 +4734,54 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
       {linHoje && baseMeta > 0 && <div className="fin-2col" style={{ padding:"14px 16px 0" }}>
         <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
           <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>📊 Quanto entrou por ano + meta</div>
-          <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>uma barra por ano, com o % que cresceu · a tracejada é a meta de {anoMeta}</div>
+          <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>uma barra por ano, com o % que cresceu · {tres ? `as tracejadas são a projeção de ${anoRef + 1} a ${anoRef + 3}` : `a tracejada é a meta de ${anoMeta}`}</div>
           <div className="fin-noprint" style={{ display:"flex", gap:4, flexWrap:"wrap", background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:4, width:"fit-content", marginBottom:4 }}>
             {[["ent", "Geral", "grafico"], ["mkt", "Agência", "pessoas"], ["foto", "Fotografia", "camera"]].map(([k, t, ic]) => (
               <button key={k} onClick={() => setGrafAno(k)} aria-pressed={grafAno === k} style={{ border:"none", borderRadius:10, padding:"7px 14px", fontFamily:FONT, fontSize:12.5, fontWeight: grafAno === k ? 800 : 600,
                 cursor:"pointer", background: grafAno === k ? P.lilasClaro : "transparent", color: grafAno === k ? P.roxo : P.suave, display:"inline-flex", alignItems:"center", gap:6 }}><Ic n={ic} s={15}/>{t}</button>))}
           </div>
           <div className="fin-print-so" style={{ fontSize:12, fontWeight:800, color:P.roxo }}>{grafAno === "ent" ? "Geral" : grafAno === "mkt" ? "Agência" : "Fotografia"}</div>
-          <GraficoBarrasAno barras={barrasAno} laranja={grafAno === "foto"} meta={{ ano:anoMeta, v: grafAno === "mkt" ? mktMeta : grafAno === "foto" ? fotoMeta : metaAno, pct:metaCresc }}/>
+          <GraficoBarrasAno barras={tres ? barrasAno.filter(b => b.ano <= anoRef).slice(-2) : barrasAno} laranja={grafAno === "foto"}
+            meta={tres ? proj.map(x => ({ ...x, v: x.v * shareGraf })) : { ano:anoMeta, v: grafAno === "mkt" ? mktMeta : grafAno === "foto" ? fotoMeta : metaAno, pct:metaCresc }}/>
           {barrasAno.some(b => b.parcial) && (() => { const nm = dLin(anoHoje)?.nMeses || 0; return <div style={{ fontSize:10.5, color:P.suave }}>* {anoHoje} até hoje ({nm} {nm > 1 ? "meses" : "mês"}); o % compara os mesmos meses.</div>; })()}
         </div>
         <div style={{ border:`1px solid ${P.linha}`, borderRadius:14, padding:"12px 14px" }}>
-          <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>🎯 Traçar a meta de {anoMeta}</div>
-          <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>escolha quanto quer crescer e o site faz as contas (a partir de {anoHoje}: {brl(baseMeta)}{parcialHoje ? ", contando os 12 meses no ritmo de hoje" : ""})</div>
-          <div className="fin-noprint" style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", fontSize:12.5, fontWeight:700, marginBottom:10 }}>Crescer:
+          <div style={{ display:"flex", alignItems:"flex-start", gap:10, flexWrap:"wrap" }}>
+            <div style={{ flex:"1 1 200px", minWidth:0 }}>
+              <div style={{ fontWeight:900, fontSize:13.5, color:P.roxo }}>{tres ? "🎯 Projetar a empresa" : `🎯 Traçar a meta de ${anoMeta}`}</div>
+              <div style={{ fontSize:11.5, color:P.suave, marginBottom:8 }}>{tres ? "escolha quanto quer crescer por ano e veja onde a empresa chega" : "escolha quanto quer crescer e o site faz as contas"} (a partir de {anoRef}: {brl(baseMeta)}{parcialHoje ? ", contando os 12 meses no ritmo de hoje" : ""})</div>
+            </div>
+            <div className="fin-noprint" style={{ display:"flex", gap:4, background:P.papel, border:`1px solid ${P.linha}`, borderRadius:14, padding:4 }}>
+              {[[false, `Só ${anoRef + 1}`], [true, "Próximos 3 anos"]].map(([v, t]) => <button key={t} onClick={() => salvarMeta({ tres:v })} aria-pressed={tres === v}
+                style={{ border:"none", borderRadius:10, padding:"6px 12px", fontFamily:FONT, fontSize:12, fontWeight: tres === v ? 800 : 600, cursor:"pointer",
+                  background: tres === v ? P.lilasClaro : "transparent", color: tres === v ? P.roxo : P.suave, whiteSpace:"nowrap" }}>{t}</button>)}
+            </div>
+          </div>
+          <div className="fin-noprint" style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", fontSize:12.5, fontWeight:700, marginBottom:10 }}>{tres ? "Crescer por ano:" : "Crescer:"}
             {[10, 20, 30, 50].map(v => <button key={v} onClick={() => mudarCresc(v)} style={{ border:`1.5px solid ${metaCresc === v ? P.laranja : P.linha}`, background: metaCresc === v ? P.laranja : P.papel,
               color: metaCresc === v ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>+{v}%</button>)}
             <button onClick={() => { const t = window.prompt("Quanto você quer crescer? (em %)", String(metaCresc)); if (t == null) return; const v = Math.round(parseValor(t)); if (v > 0) mudarCresc(v); }}
               style={{ border:`1.5px solid ${![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.linha}`, background: ![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.papel,
               color: ![10, 20, 30, 50].includes(metaCresc) ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>{![10, 20, 30, 50].includes(metaCresc) ? `+${metaCresc}%` : "outro…"}</button></div>
+          {tres ? <>
+          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+            {proj.map((x, k) => { const cli = ticketAigo ? Math.max(0, Math.ceil((x.v * shareMkt - mktBase) / 12 / ticketAigo)) : null, ens = ticketFoto ? Math.round(x.v * (1 - shareMkt) / ticketFoto) : null;
+              return <div key={x.ano} style={{ background:"#FFF4E8", borderRadius:12, padding:"10px 12px" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                  <span style={{ fontSize:9.5, fontWeight:800, letterSpacing:".07em", color:"#A0560F" }}>{x.ano}</span>
+                  <button className="fin-noprint" onClick={() => mudarCrescAno(k)} title="Mudar o % deste ano" style={{ marginLeft:"auto", border:"none", background: x.pct >= 0 ? "#E8F6EC" : "#FDECEC", color: x.pct >= 0 ? P.verde : P.vermelho,
+                    borderRadius:999, padding:"3px 9px", fontFamily:FONT, fontSize:11, fontWeight:900, cursor:"pointer" }}>{x.pct >= 0 ? "+" : "−"}{Math.abs(x.pct)}% ✎</button>
+                  <span className="fin-print-so" style={{ marginLeft:"auto", fontSize:11, fontWeight:900, color:P.verde }}>{x.pct >= 0 ? "+" : "−"}{Math.abs(x.pct)}%</span>
+                </div>
+                <div style={{ fontSize:18, fontWeight:900, color:P.tinta, marginTop:2 }}>{x.v >= 1e6 ? `R$ ${(x.v / 1e6).toFixed(2).replace(".", ",")} milhão` : mil(x.v)}</div>
+                <div style={{ fontSize:11, color:P.suave }}>{mil(x.v / 12)}/mês{cli != null ? ` · +${cli} cliente${cli !== 1 ? "s" : ""}` : ""}{ens ? ` · ~${ens} ensaios` : ""}</div>
+              </div>; })}
+          </div>
+          <div style={{ background:P.lilasClaro, borderRadius:12, padding:"10px 12px", marginTop:10, fontSize:12, color:P.roxo, lineHeight:1.5 }}>
+            <b>Em 3 anos:</b> a empresa fica <b>{(proj[2].v / (baseMeta || 1)).toFixed(1).replace(".", ",").replace(",0", "")}× {proj[2].v >= baseMeta ? "maior" : "menor"}</b> que {anoRef}.
+            {margemHoje != null && <> Sobrando {Math.round(margemHoje * 100)}% como hoje, seriam <b>{mil(proj[2].v * margemHoje)}</b> de lucro em {proj[2].ano}.</>}</div>
+          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing ({Math.round(shareMkt * 100)}%) e fotografia ({100 - Math.round(shareMkt * 100)}%) e os tickets médios de hoje. "Clientes" = quantos a mais que hoje na ai.go. Toque no % de um ano para mudar só ele.</div>
+          </> : <>
           <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
             {cardM(`Meta de ${anoMeta}`, mil(metaAno), `+${metaCresc}% · ${brl(metaAno - baseMeta)} a mais`)}
             {cardM("Por mês", mil(metaAno / 12), `em média (hoje: ${mil(baseMeta / 12)})`)}
@@ -4752,7 +4791,8 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
             {cardM("💜 Marketing", mil(mktMeta), `+${mil(mktMeta - mktBase)} · ${Math.round(shareMkt * 100)}% do total`, "#F7F4FD", P.suave)}
             {cardM("📸 Fotografia", mil(fotoMeta), `+${mil(fotoMeta - fotoBase)}${ensaiosMeta ? ` · ~${ensaiosMeta} ensaios` : ""}`, "#F7F4FD", P.suave)}
           </div>
-          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing e fotografia. Ensaios pelo ticket médio de {anoHoje}{ticketFoto ? ` (${brl(ticketFoto)})` : ""}.</div>
+          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing e fotografia. Ensaios pelo ticket médio de {anoRef}{ticketFoto ? ` (${brl(ticketFoto)})` : ""}.</div>
+          </>}
         </div>
       </div>}
       {fraseD.length > 0 && <ul style={{ margin:"14px 16px 0", padding:"10px 14px 10px 28px", background:"#EFF8F1", borderRadius:12, fontSize:12.5, lineHeight:1.75 }}>
