@@ -4764,6 +4764,16 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
               style={{ border:`1.5px solid ${![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.linha}`, background: ![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.papel,
               color: ![10, 20, 30, 50].includes(metaCresc) ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>{![10, 20, 30, 50].includes(metaCresc) ? `+${metaCresc}% ✎` : "✎ outro %"}</button></div>
           {tres ? <>
+          <div className="fin-noprint" style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", fontSize:12.5, fontWeight:700, marginBottom:10 }}>Cada ano:
+            {proj.map((x, k) => <label key={x.ano} style={{ display:"inline-flex", alignItems:"center", gap:6, background:P.lilasClaro, borderRadius:999, padding:"4px 6px 4px 12px", color:P.roxo, fontWeight:800, fontSize:12 }}>
+              {x.ano}
+              <span style={{ display:"inline-flex", alignItems:"center", background:P.papel, borderRadius:999, padding:"2px 8px", border:`1.5px solid ${P.laranja}` }}>
+                <input key={`${x.ano}-${x.pct}`} defaultValue={x.pct} inputMode="numeric" aria-label={`Crescer em ${x.ano} (%)`}
+                  onBlur={e => { const v = Math.round(parseValor(e.target.value)); if (v > -100 && v !== x.pct) salvarMeta(k === 0 ? { cresc:v } : { [`cresc${k + 1}`]:v }); }}
+                  onKeyDown={e => e.key === "Enter" && e.target.blur()}
+                  style={{ width:34, border:"none", outline:"none", background:"transparent", fontFamily:FONT, fontSize:13, fontWeight:900, color:P.laranja, textAlign:"right", padding:0 }}/>
+                <span style={{ color:P.laranja, fontWeight:900 }}>%</span></span></label>)}
+          </div>
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             {proj.map((x, k) => { const cli = ticketAigo ? Math.max(0, Math.ceil((x.v * shareMkt - mktBase) / 12 / ticketAigo)) : null, ens = ticketFoto ? Math.round(x.v * (1 - shareMkt) / ticketFoto) : null;
               return <div key={x.ano} style={{ background:"#FFF4E8", borderRadius:12, padding:"10px 12px" }}>
@@ -4780,7 +4790,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
           <div style={{ background:P.lilasClaro, borderRadius:12, padding:"10px 12px", marginTop:10, fontSize:12, color:P.roxo, lineHeight:1.5 }}>
             <b>Em 3 anos:</b> a empresa fica <b>{(proj[2].v / (baseMeta || 1)).toFixed(1).replace(".", ",").replace(",0", "")}× {proj[2].v >= baseMeta ? "maior" : "menor"}</b> que {anoRef}.
             {margemHoje != null && <> Sobrando {Math.round(margemHoje * 100)}% como hoje, seriam <b>{mil(proj[2].v * margemHoje)}</b> de lucro em {proj[2].ano}.</>}</div>
-          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing ({Math.round(shareMkt * 100)}%) e fotografia ({100 - Math.round(shareMkt * 100)}%) e os tickets médios de hoje. "Clientes" = quantos a mais que hoje na ai.go. Toque no % de um ano para mudar só ele.</div>
+          <div style={{ fontSize:10.5, color:P.suave, marginTop:8 }}>Mantém a divisão de hoje entre marketing ({Math.round(shareMkt * 100)}%) e fotografia ({100 - Math.round(shareMkt * 100)}%) e os tickets médios de hoje. "Clientes" = quantos a mais que hoje na ai.go. Os botões de cima mudam os 3 anos; em "Cada ano" você escolhe o % de cada um.</div>
           </> : <>
           <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
             {cardM(`Meta de ${anoMeta}`, mil(metaAno), `+${metaCresc}% · ${brl(metaAno - baseMeta)} a mais`)}
