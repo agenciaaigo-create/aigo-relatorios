@@ -4762,7 +4762,7 @@ function ComparaAnos({ rows, clientes, ano, onSalvarCliente, setMsg }) {
               color: metaCresc === v ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>+{v}%</button>)}
             <button onClick={() => { const t = window.prompt("Quanto você quer crescer? (em %)", String(metaCresc)); if (t == null) return; const v = Math.round(parseValor(t)); if (v > 0) mudarCresc(v); }}
               style={{ border:`1.5px solid ${![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.linha}`, background: ![10, 20, 30, 50].includes(metaCresc) ? P.laranja : P.papel,
-              color: ![10, 20, 30, 50].includes(metaCresc) ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>{![10, 20, 30, 50].includes(metaCresc) ? `+${metaCresc}%` : "outro…"}</button></div>
+              color: ![10, 20, 30, 50].includes(metaCresc) ? "#fff" : P.roxo, borderRadius:999, padding:"5px 12px", fontFamily:FONT, fontSize:12, fontWeight:800, cursor:"pointer" }}>{![10, 20, 30, 50].includes(metaCresc) ? `+${metaCresc}% ✎` : "✎ outro %"}</button></div>
           {tres ? <>
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
             {proj.map((x, k) => { const cli = ticketAigo ? Math.max(0, Math.ceil((x.v * shareMkt - mktBase) / 12 / ticketAigo)) : null, ens = ticketFoto ? Math.round(x.v * (1 - shareMkt) / ticketFoto) : null;
